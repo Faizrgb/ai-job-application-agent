@@ -206,6 +206,24 @@ def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
         assert mock_batch.call_count == 1
         assert len(mock_batch.call_args[0][1]) == 5
 
+    # Cloud HTTPS Relay mode (Port 443 — bypasses Render SMTP block!)
+    r_relay_set = client.post(
+        "/api/setup",
+        json={
+            "gmail_relay_url": "https://script.google.com/macros/s/demo-id/exec",
+            "gmail_relay_secret": "MY_SECRET_123",
+        },
+    )
+    assert r_relay_set.status_code == 200
+    with patch("web_app.send_via_apps_script_relay", return_value={"ok": True}) as mock_relay, patch("web_app.time.sleep"):
+        r_relay_test = client.post(
+            "/api/test-send",
+            json={"test_email": "tester@example.com", "topic": "Backend Engineer", "count": 2},
+        )
+        assert r_relay_test.status_code == 200
+        assert r_relay_test.json()["transport"] == "https_relay"
+        assert mock_relay.call_count == 2
+
     # Add job (mocked MX) -> Draft -> Dry-Run send -> Export PDF/DOCX/XLSX -> Delete unsent job
     with patch("web_app.resolve_mx", return_value=["mx.example.com"]):
         r_add = client.post("/api/jobs/add", json={"organization": "TestBio", "role": "Analyst", "contact_email": "hr@testbio.example"})

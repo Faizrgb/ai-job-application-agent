@@ -473,6 +473,17 @@
           <span class="pill violet">$0 Free Tier Ready</span>
         </div>
 
+        <div class="field" style="margin-bottom:14px;">
+          <div class="field-head">
+            <label>Email Delivery Transport</label>
+            <a class="field-link" href="/guide" target="_blank">60-sec HTTPS Relay setup &nearr;</a>
+          </div>
+          <div class="seg" id="transportSeg" style="width:100%;">
+            <button type="button" class="seg-btn active" style="flex:1;" id="btnModeRelay" onclick="setTransport('relay')">Cloud HTTPS Relay (Render Free &middot; Port 443)</button>
+            <button type="button" class="seg-btn" style="flex:1;" id="btnModeSmtp" onclick="setTransport('smtp')">Direct Gmail SMTP (Local PC / Termux)</button>
+          </div>
+        </div>
+
         <div class="grid2">
           <div class="field">
             <div class="field-head">
@@ -500,12 +511,32 @@
             </div>
           </div>
 
-          <div class="field">
+          <!-- HTTPS RELAY FIELDS (Works on Render Free!) -->
+          <div class="field relay-field">
+            <div class="field-head">
+              <label for="relayUrl">Google Apps Script Relay URL (Port 443)</label>
+              <a class="field-link" href="/guide" target="_blank">Copy 60s script &nearr;</a>
+            </div>
+            <input type="text" id="relayUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+
+          <div class="field relay-field">
+            <label for="relaySecret">Your Relay Secret Token</label>
+            <div class="input-wrap">
+              <input type="password" id="relaySecret" placeholder="Exact SECRET you set in Apps Script" autocomplete="off" />
+              <button type="button" class="eye-btn" onclick="toggleVis('relaySecret')" title="Show/Hide">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- DIRECT SMTP FIELDS (For Local PC / Samsung Termux) -->
+          <div class="field smtp-field" style="display:none;">
             <label for="gmailAddr">Gmail Address</label>
             <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
           </div>
 
-          <div class="field">
+          <div class="field smtp-field" style="display:none;">
             <div class="field-head">
               <label for="gmailPass">16-Char Gmail App Password</label>
               <a class="field-link" href="/guide" target="_blank">How to create &nearr;</a>
@@ -827,6 +858,14 @@ function setTestCount(v, el) {
   document.querySelectorAll('#testCountSeg .seg-btn').forEach(b => b.classList.toggle('active', b === el));
 }
 
+function setTransport(mode) {
+  const isRelay = mode === 'relay';
+  document.getElementById('btnModeRelay').classList.toggle('active', isRelay);
+  document.getElementById('btnModeSmtp').classList.toggle('active', !isRelay);
+  document.querySelectorAll('.relay-field').forEach(el => el.style.display = isRelay ? 'flex' : 'none');
+  document.querySelectorAll('.smtp-field').forEach(el => el.style.display = isRelay ? 'none' : 'flex');
+}
+
 function toggleAddDrawer() {
   const d = document.getElementById('addDrawer');
   d.style.display = d.style.display === 'none' ? 'block' : 'none';
@@ -849,7 +888,9 @@ async function refreshState() {
   document.getElementById('dotGem').className = 'dot ' + (s.has_gemini_key ? 'ok' : 'off');
   document.getElementById('lblGem').textContent = s.has_gemini_key ? 'Connected' : 'Zero-Key';
   document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'off');
-  document.getElementById('lblMail').textContent = s.has_gmail ? 'Connected' : 'Not Set';
+  document.getElementById('lblMail').textContent = s.has_gmail_relay ? 'HTTPS Relay' : (s.has_gmail_smtp ? 'SMTP Ready' : 'Not Set');
+  if (s.gmail_relay_url) document.getElementById('relayUrl').value = s.gmail_relay_url;
+  if (s.local_mode && !s.has_gmail_relay) setTransport('smtp');
   document.getElementById('dotMode').className = 'dot ' + (s.dry_run ? 'warn' : 'ok');
   document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live SMTP';
   document.getElementById('lblQuota').textContent = `${s.sent_today} / ${s.daily_send_limit}`;
@@ -899,6 +940,8 @@ async function saveSetup() {
     gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
     gmail_address: document.getElementById('gmailAddr').value.trim(),
     gmail_app_password: document.getElementById('gmailPass').value.trim(),
+    gmail_relay_url: document.getElementById('relayUrl').value.trim(),
+    gmail_relay_secret: document.getElementById('relaySecret').value.trim(),
     sender_name: document.getElementById('senderName').value.trim(),
     daily_send_limit: capVal,
     dry_run: document.getElementById('dryRun').checked,
@@ -908,6 +951,7 @@ async function saveSetup() {
   if (!r.ok) return toast(d.detail || 'Save failed');
   document.getElementById('geminiKey').value = '';
   document.getElementById('gmailPass').value = '';
+  document.getElementById('relaySecret').value = '';
   toast('Settings saved securely in session RAM');
   await refreshState();
   if (rawGem) await loadModels(true);

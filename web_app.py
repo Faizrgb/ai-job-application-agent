@@ -16,6 +16,7 @@ import random
 import secrets
 import shutil
 import smtplib
+import socket
 import sqlite3
 import ssl
 import threading
@@ -38,6 +39,7 @@ from src.drafter import OutreachDrafter
 from src.email_verifier import normalize_email, resolve_mx
 from src.exporter import export_docx, export_excel, export_pdf
 from src.gmail_audit import audit_gmail_inbox
+from src.https_mailer import audit_via_apps_script_relay, send_via_apps_script_relay
 from src.mailer import SafeGmailMailer, build_email_message
 from src.models import OpportunityRecord
 from src.storage import ApplicationStore, make_dedupe_key
@@ -234,6 +236,8 @@ class SetupPayload(BaseModel):
     gemini_model: str = "gemini-3.5-flash-lite"
     gmail_address: str = ""
     gmail_app_password: str = ""
+    gmail_relay_url: str = ""
+    gmail_relay_secret: str = ""
     sender_name: str = ""
     daily_send_limit: int = 20
     dry_run: bool = True
@@ -334,8 +338,11 @@ def get_state(request: Request, response: Response, job_agent_sid: str | None = 
         "local_mode": LOCAL_MODE,
         "has_gemini_key": sess.settings.has_gemini_key,
         "gemini_model": sess.settings.gemini_drafting_model,
-        "has_gmail": sess.settings.has_gmail_credentials,
+        "has_gmail": sess.settings.can_send_email,
+        "has_gmail_relay": sess.settings.has_gmail_relay,
+        "has_gmail_smtp": sess.settings.has_gmail_credentials,
         "gmail_address": sess.settings.gmail_address,
+        "gmail_relay_url": sess.settings.gmail_relay_url,
         "sender_name": sess.settings.sender_name,
         "dry_run": sess.settings.dry_run,
         "daily_send_limit": sess.settings.daily_send_limit,
@@ -367,6 +374,10 @@ def save_setup(
         st.gmail_address = payload.gmail_address.strip()
     if payload.gmail_app_password.strip():
         st.gmail_app_password = payload.gmail_app_password.replace(" ", "").strip()
+    if payload.gmail_relay_url.strip():
+        st.gmail_relay_url = payload.gmail_relay_url.strip()
+    if payload.gmail_relay_secret.strip():
+        st.gmail_relay_secret = payload.gmail_relay_secret.strip()
     if payload.sender_name.strip():
         st.sender_name = payload.sender_name.strip()
     st.daily_send_limit = max(1, min(int(payload.daily_send_limit or 20), 40))
@@ -379,11 +390,32 @@ def save_setup(
     }
 
 
+def _resolve_smtp_ipv4(host: str) -> str:
+    """Resolve IPv4 explicitly to avoid IPv6 [Errno 101] Network is unreachable inside Docker containers."""
+    try:
+        infos = socket.getaddrinfo(host, 465, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            return str(infos[0][4][0])
+    except Exception:
+        pass
+    return host
+
+
 def _send_batch_over_single_smtp(settings: Settings, messages: list[EmailMessage]) -> int:
-    """Reuse ONE authenticated SMTP_SSL connection for fast, clean sample batch testing."""
+    """Reuse ONE authenticated IPv4 SMTP_SSL connection (465 -> 587 STARTTLS fallback) for fast sample testing."""
     context = ssl.create_default_context()
+    host = SafeGmailMailer.SMTP_HOST
     sent = 0
-    with smtplib.SMTP_SSL(SafeGmailMailer.SMTP_HOST, SafeGmailMailer.SMTP_PORT, timeout=30, context=context) as server:
+    try:
+        server = smtplib.SMTP_SSL(host, 465, timeout=15, context=context)
+    except OSError:
+        # Fallback to port 587 STARTTLS
+        server = smtplib.SMTP(host, 587, timeout=15)
+        server.ehlo()
+        server.starttls(context=context)
+        server.ehlo()
+
+    with server:
         server.login(settings.gmail_address, settings.gmail_app_password)
         for idx, msg in enumerate(messages):
             server.send_message(msg)
@@ -393,6 +425,17 @@ def _send_batch_over_single_smtp(settings: Settings, messages: list[EmailMessage
     return sent
 
 
+def _format_smtp_error(exc: Exception) -> str:
+    msg = str(exc)
+    if "101" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
+        return (
+            "Cloud Free Tier blocks outbound SMTP ports (465/587). "
+            "Fix in 60s ($0): Switch Step 2 to 'Cloud HTTPS Relay (Port 443)' and paste your free Google Apps Script URL "
+            "(copy-paste script in Setup Guide -> /guide) — or run locally on PC / Samsung Termux!"
+        )
+    return msg[:220]
+
+
 @app.post("/api/test-send")
 def send_sample_test_emails(
     payload: SampleTestPayload,
@@ -400,13 +443,16 @@ def send_sample_test_emails(
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send over ONE SMTP_SSL connection."""
+    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send via HTTPS Relay or SMTP."""
     import concurrent.futures
 
     sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
-    if not st.has_gmail_credentials:
-        raise HTTPException(status_code=400, detail="Enter and save your Gmail address & 16-char Gmail App Password first.")
+    if not st.can_send_email:
+        raise HTTPException(
+            status_code=400,
+            detail="Configure either Gmail HTTPS Relay (recommended on Render Free) or Gmail App Password in Step 2 first.",
+        )
 
     target = normalize_email(payload.test_email)
     if "@" not in target or "." not in target.split("@")[-1]:
@@ -435,7 +481,11 @@ def send_sample_test_emails(
     drafter = OutreachDrafter(st, cv_profile) if cv_profile is not None else None
 
     def _draft_one(idx: int) -> tuple[int, str, str]:
-        org = f"{base_org}" if (base_org and count == 1) else (f"{base_org} (Sample #{idx + 1})" if base_org else sample_orgs[idx % len(sample_orgs)])
+        org = (
+            f"{base_org}"
+            if (base_org and count == 1)
+            else (f"{base_org} (Sample #{idx + 1})" if base_org else sample_orgs[idx % len(sample_orgs)])
+        )
         if drafter is not None:
             opp = OpportunityRecord(
                 dedupe_key=f"sample_test::{idx}::{topic}",
@@ -462,38 +512,63 @@ def send_sample_test_emails(
         )
         return idx, subj, body
 
-    # Draft concurrently (up to 5x faster when sending 5-10 AI-tailored sample emails!)
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, count)) as ex:
         drafted_list = sorted(ex.map(_draft_one, range(count)), key=lambda x: x[0])
 
-    messages: list[EmailMessage] = []
-    details: list[dict[str, Any]] = []
-    for idx, subject, body in drafted_list:
-        if has_cv:
-            msg = build_email_message(
-                sender_name=sender_name,
-                sender_email=st.gmail_address,
-                recipient_email=target,
-                subject=subject,
-                body=body,
-                cv_path=st.cv_path,
-            )
-        else:
-            msg = EmailMessage()
-            msg["From"] = f"{sender_name} <{st.gmail_address}>"
-            msg["To"] = target
-            msg["Subject"] = subject
-            msg.set_content(body, subtype="plain", charset="utf-8")
-        messages.append(msg)
-        details.append({"index": idx + 1, "subject": subject, "body": body, "cv_attached": has_cv})
+    details = [
+        {"index": idx + 1, "subject": subject, "body": body, "cv_attached": has_cv}
+        for idx, subject, body in drafted_list
+    ]
 
-    try:
-        sent_cnt = _send_batch_over_single_smtp(st, messages)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Test send failed: {str(exc)[:180]}")
+    # Mode 1: Free HTTPS Port-443 Relay (works 100% on Render Free Tier!)
+    if st.has_gmail_relay:
+        sent_cnt = 0
+        try:
+            for idx, subject, body in drafted_list:
+                send_via_apps_script_relay(
+                    relay_url=st.gmail_relay_url,
+                    relay_secret=st.gmail_relay_secret,
+                    to_email=target,
+                    subject=subject,
+                    body=body,
+                    sender_name=sender_name,
+                    cv_path=st.cv_path if has_cv else None,
+                )
+                sent_cnt += 1
+                if idx < count - 1:
+                    time.sleep(0.8)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"HTTPS Relay send failed: {str(exc)[:220]}")
+        transport = "https_relay"
+    else:
+        # Mode 2: Direct Gmail SMTP (for Local Laptop / Samsung Termux)
+        messages: list[EmailMessage] = []
+        for _, subject, body in drafted_list:
+            if has_cv:
+                msg = build_email_message(
+                    sender_name=sender_name,
+                    sender_email=st.gmail_address,
+                    recipient_email=target,
+                    subject=subject,
+                    body=body,
+                    cv_path=st.cv_path,
+                )
+            else:
+                msg = EmailMessage()
+                msg["From"] = f"{sender_name} <{st.gmail_address}>"
+                msg["To"] = target
+                msg["Subject"] = subject
+                msg.set_content(body, subtype="plain", charset="utf-8")
+            messages.append(msg)
+        try:
+            sent_cnt = _send_batch_over_single_smtp(st, messages)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Test send failed: {_format_smtp_error(exc)}")
+        transport = "direct_smtp"
 
     return {
         "ok": True,
+        "transport": transport,
         "recipient": target,
         "topic": topic,
         "requested": count,
@@ -742,20 +817,33 @@ def _background_send_worker(sess: UserSession, ticked_ids: list[int]) -> None:
 
             try:
                 state.current_note = f"Sending {idx + 1}/{len(work_ids)} to {opp.organization} ({opp.contact_email})..."
-                msg = build_email_message(
-                    sender_name=st.sender_name or cv_profile.full_name,
-                    sender_email=st.gmail_address,
-                    recipient_email=opp.contact_email,
-                    subject=opp.email_subject,
-                    body=opp.email_body,
-                    cv_path=st.cv_path,
-                )
-                mailer._smtp_transmit(msg)
+                if st.has_gmail_relay:
+                    send_via_apps_script_relay(
+                        relay_url=st.gmail_relay_url,
+                        relay_secret=st.gmail_relay_secret,
+                        to_email=opp.contact_email,
+                        subject=opp.email_subject,
+                        body=opp.email_body,
+                        sender_name=st.sender_name or cv_profile.full_name,
+                        cv_path=st.cv_path,
+                    )
+                else:
+                    msg = build_email_message(
+                        sender_name=st.sender_name or cv_profile.full_name,
+                        sender_email=st.gmail_address,
+                        recipient_email=opp.contact_email,
+                        subject=opp.email_subject,
+                        body=opp.email_body,
+                        cv_path=st.cv_path,
+                    )
+                    mailer._smtp_transmit(msg)
                 store.mark_sent(opp.id)
                 state.sent += 1
             except Exception as exc:
-                store.mark_failed(opp.id, str(exc)[:180])
+                err_txt = _format_smtp_error(exc)
+                store.mark_failed(opp.id, err_txt[:220])
                 state.failed += 1
+                state.current_note = f"Error on {opp.organization}: {err_txt[:140]}"
             state.processed += 1
 
             # Safe human-like delay with 1-second stop polling so Stop button responds immediately
@@ -790,8 +878,11 @@ def send_jobs(
         raise HTTPException(status_code=409, detail="A send batch is already running — watch live progress or click Stop.")
     if not sess.settings.cv_path.exists():
         raise HTTPException(status_code=400, detail="Upload your CV PDF in the Setup tab first.")
-    if not sess.settings.dry_run and not sess.settings.has_gmail_credentials:
-        raise HTTPException(status_code=400, detail="Enter Gmail address & App Password in Setup before live sending.")
+    if not sess.settings.dry_run and not sess.settings.can_send_email:
+        raise HTTPException(
+            status_code=400,
+            detail="Configure Gmail HTTPS Relay (for Render Free) or Gmail App Password (for Local) in Setup before live sending.",
+        )
 
     ticked = [int(i) for i in dict.fromkeys(payload.ids)][: sess.settings.daily_send_limit]
     if not ticked:
@@ -830,9 +921,23 @@ def send_stop(request: Request, response: Response, job_agent_sid: str | None = 
 @app.post("/api/gmail-audit")
 def gmail_audit(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
     sess = _get_session(request, response, job_agent_sid)
-    if not sess.settings.has_gmail_credentials:
-        raise HTTPException(status_code=400, detail="Enter your Gmail address & App Password in the Setup tab first.")
+    if not sess.settings.can_send_email:
+        raise HTTPException(
+            status_code=400,
+            detail="Configure Gmail HTTPS Relay (Render Free) or Gmail App Password (Local) in Setup first.",
+        )
     store = ApplicationStore(sess.settings.db_path)
+    if sess.settings.has_gmail_relay:
+        try:
+            sent_rows = store.list_opportunities(statuses=["sent"])
+            return audit_via_apps_script_relay(
+                relay_url=sess.settings.gmail_relay_url,
+                relay_secret=sess.settings.gmail_relay_secret,
+                sent_emails=[r.contact_email for r in sent_rows if r.contact_email],
+                days_back=14,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"HTTPS Relay audit failed: {exc}")
     try:
         return audit_gmail_inbox(
             gmail_address=sess.settings.gmail_address,
@@ -841,7 +946,7 @@ def gmail_audit(request: Request, response: Response, job_agent_sid: str | None 
             days_back=14,
         )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Gmail IMAP audit failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Gmail IMAP audit failed: {_format_smtp_error(exc)}")
 
 
 @app.get("/api/export/{fmt}")
