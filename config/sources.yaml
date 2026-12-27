@@ -1,0 +1,764 @@
+# =============================================================================
+# Master Discovery & Scoring Configuration
+# Easily editable to add/remove institutes, companies, feeds, or search queries.
+# =============================================================================
+
+# Domains and URL patterns strictly blocked (stale/pseudo listings or Easy Apply traps)
+blocked_domains:
+  - naukri.com
+  - indeed.com
+  - indeed.co.in
+  - shine.com
+  - foundit.in
+  - monsterindia.com
+  - timesjobs.com
+  - freshersworld.com
+  - quikr.com
+  - olx.in
+  - glassdoor.co.in
+  - glassdoor.com
+  - ambissionbox.com
+  - ambitionbox.com
+  - simplyhired.co.in
+  - jobsora.com
+  - jooble.org
+  - placementindia.com
+  - linkedin.com/jobs/view
+
+# Permanently excluded contacts / people (user-requested exclusions never re-added)
+excluded_contacts:
+  - akhan.cb@amu.ac.in
+  - asadukhan72@gmail.com
+  - asad ullah khan
+  - asad khan amu
+
+# Candidate profile alignment keywords (grounded in Mohd_Faiz_Khan_CV_v2.pdf)
+profile_keywords:
+  core_domain:
+    - bioinformatics
+    - computational biology
+    - clinical genomics
+    - genomics
+    - antimicrobial resistance
+    - amr
+    - beta-lactamase
+    - ampc
+    - escherichia coli
+    - structural bioinformatics
+    - protein characterization
+    - homology modelling
+    - homology modeling
+    - molecular docking
+    - alphafold
+    - ngs
+    - rna-seq
+    - transcriptomics
+    - functional genomics
+    - sequence analysis
+    - variant analysis
+    - metagenomics
+    - precision medicine
+    - life sciences consulting
+    - pharma analytics
+    - healthcare analytics
+    - biostatistics
+    - biocurator
+    - scientific curator
+  technical:
+    - python
+    - r programming
+    - sql
+    - card
+    - resfinder
+    - megares
+    - ncbi
+    - swiss-model
+    - phyre2
+    - machine learning
+    - deep learning
+    - ai/ml
+    - data visualization
+    - linux
+    - nextflow
+    - snakemake
+  target_roles:
+    - project associate
+    - research associate
+    - research assistant
+    - project assistant
+    - project technical support
+    - bioinformatics analyst
+    - junior bioinformatician
+    - genome analyst
+    - ngs analyst
+    - computational biologist
+    - associate analyst
+    - business analyst
+    - life sciences analyst
+    - healthcare consultant
+    - biocurator
+    - scientific analyst
+    - trainee
+    - junior research
+
+# Geographic priority sets (North India gets highest regional score bonus)
+north_india_locations:
+  - delhi
+  - new delhi
+  - ncr
+  - delhi ncr
+  - gurugram
+  - gurgaon
+  - noida
+  - greater noida
+  - faridabad
+  - ghaziabad
+  - aligarh
+  - lucknow
+  - kanpur
+  - varanasi
+  - prayagraj
+  - uttar pradesh
+  - chandigarh
+  - mohali
+  - panchkula
+  - roorkee
+  - dehradun
+  - uttarakhand
+  - haryana
+  - punjab
+  - himachal
+  - palampur
+  - jaipur
+  - rajasthan
+  - jammu
+  - srinagar
+  - sonipat
+  - manesar
+
+pan_india_hubs:
+  - bengaluru
+  - bangalore
+  - hyderabad
+  - pune
+  - mumbai
+  - chennai
+  - kolkata
+  - kalyani
+  - ahmedabad
+  - gandhinagar
+  - kochi
+  - cochin
+  - thiruvananthapuram
+  - bhubaneswar
+  - remote
+  - work from home
+  - india
+
+# =============================================================================
+# TRACK A1: Official Academic & Government Institute Recruitment + Faculty Pages
+# Crawls both open vacancy circulars (HTML + PDF) and active faculty/project pages.
+# =============================================================================
+academic_institutes:
+  - name: "AIIMS New Delhi"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.aiims.edu/index.php?option=com_content&view=article&id=317&Itemid=480&lang=en"
+      - "https://www.aiims.edu/en/notices/recruitment/aiims-recruitment.html"
+    faculty_urls:
+      - "https://www.aiims.edu/en/departments-and-centers/departments.html"
+    search_domain: "aiims.edu"
+
+  - name: "Jamia Millia Islamia (JMI)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.jmi.ac.in/bulletin/jobs/jobs"
+      - "https://jmi.ac.in/ACADEMICS/Jobs"
+    faculty_urls:
+      - "https://jmi.ac.in/cirs"
+      - "https://jmi.ac.in/biotechnology"
+      - "https://jmi.ac.in/biosciences"
+    search_domain: "jmi.ac.in"
+
+  - name: "Jawaharlal Nehru University (JNU)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.jnu.ac.in/career"
+    faculty_urls:
+      - "https://www.jnu.ac.in/scis_faculty"
+      - "https://www.jnu.ac.in/sls_faculty"
+      - "https://www.jnu.ac.in/sbt_faculty"
+    search_domain: "jnu.ac.in"
+
+  - name: "University of Delhi (DU)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.du.ac.in/index.php?page=opportunities-and-jobs"
+      - "https://www.du.ac.in/index.php?page=work-with-du"
+    faculty_urls:
+      - "https://www.du.ac.in/index.php?page=department-of-genetics"
+      - "https://www.du.ac.in/index.php?page=department-of-biochemistry"
+      - "https://www.du.ac.in/index.php?page=department-of-microbiology"
+    search_domain: "du.ac.in"
+
+  - name: "Aligarh Muslim University (AMU)"
+    region: "Aligarh, UP (North India)"
+    vacancy_urls:
+      - "https://www.amu.ac.in/news-and-notices"
+    faculty_urls:
+      - "https://www.amu.ac.in/department/interdisciplinary-biotechnology-unit/our-faculty"
+      - "https://www.amu.ac.in/department/biochemistry/our-faculty"
+      - "https://www.amu.ac.in/department/botany/our-faculty"
+    search_domain: "amu.ac.in"
+
+  - name: "CSIR-IGIB (Institute of Genomics & Integrative Biology)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.igib.res.in/?q=node/146"
+      - "https://www.igib.res.in/?q=ProjectPositions"
+    faculty_urls:
+      - "https://www.igib.res.in/?q=faculty"
+    search_domain: "igib.res.in"
+
+  - name: "DBT-THSTI (Translational Health Science & Technology Institute)"
+    region: "Faridabad, NCR (North India)"
+    vacancy_urls:
+      - "https://thsti.res.in/en/Jobs"
+    faculty_urls:
+      - "https://thsti.res.in/en/Faculty"
+    search_domain: "thsti.res.in"
+
+  - name: "DBT-NII (National Institute of Immunology)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.nii.res.in/en/announcements/jobs"
+    faculty_urls:
+      - "https://www.nii.res.in/en/faculty"
+    search_domain: "nii.res.in"
+
+  - name: "DBT-RCB (Regional Centre for Biotechnology)"
+    region: "Faridabad, NCR (North India)"
+    vacancy_urls:
+      - "https://www.rcb.res.in/index.php?param=MzI="
+    faculty_urls:
+      - "https://www.rcb.res.in/index.php?param=MjA="
+    search_domain: "rcb.res.in"
+
+  - name: "DBT-NIPGR (National Institute of Plant Genome Research)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.nipgr.ac.in/careers/vacancies_latest.php"
+    faculty_urls:
+      - "https://www.nipgr.ac.in/research/faculty.php"
+    search_domain: "nipgr.ac.in"
+
+  - name: "ICGEB New Delhi"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.icgeb.org/about-us/work-with-us/"
+    faculty_urls:
+      - "https://www.icgeb.org/location/new-delhi/"
+    search_domain: "icgeb.org"
+
+  - name: "IIIT-Delhi (Dept. of Computational Biology)"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://www.iiitd.ac.in/careers"
+    faculty_urls:
+      - "https://cb.iiitd.ac.in/people/faculty"
+    search_domain: "iiitd.ac.in"
+
+  - name: "IIT Delhi"
+    region: "New Delhi (North India)"
+    vacancy_urls:
+      - "https://ird.iitd.ac.in/current-openings"
+    faculty_urls:
+      - "https://bioschool.iitd.ac.in/faculty"
+      - "https://dbeb.iitd.ac.in/faculty"
+    search_domain: "iitd.ac.in"
+
+  - name: "IIT Roorkee"
+    region: "Roorkee, Uttarakhand (North India)"
+    vacancy_urls:
+      - "https://iitr.ac.in/Careers/Project%20Jobs.html"
+    faculty_urls:
+      - "https://bt.iitr.ac.in/People/Faculty.html"
+    search_domain: "iitr.ac.in"
+
+  - name: "CSIR-IMTECH (Institute of Microbial Technology)"
+    region: "Chandigarh (North India)"
+    vacancy_urls:
+      - "https://www.imtech.res.in/careers/project-positions"
+    faculty_urls:
+      - "https://www.imtech.res.in/people/scientists"
+    search_domain: "imtech.res.in"
+
+  - name: "CSIR-CDRI (Central Drug Research Institute)"
+    region: "Lucknow, UP (North India)"
+    vacancy_urls:
+      - "https://cdri.res.in/ProjectPosition.aspx"
+    faculty_urls:
+      - "https://cdri.res.in/scientists.aspx"
+    search_domain: "cdri.res.in"
+
+  - name: "CSIR-NBRI (National Botanical Research Institute)"
+    region: "Lucknow, UP (North India)"
+    vacancy_urls:
+      - "https://nbri.res.in/career/"
+    faculty_urls:
+      - "https://nbri.res.in/scientists/"
+    search_domain: "nbri.res.in"
+
+  - name: "CSIR-IHBT (Institute of Himalayan Bioresource Technology)"
+    region: "Palampur, HP (North India)"
+    vacancy_urls:
+      - "https://www.ihbt.res.in/en/recruitment/project-positions"
+    faculty_urls:
+      - "https://www.ihbt.res.in/en/people/scientists"
+    search_domain: "ihbt.res.in"
+
+  - name: "ICMR (Indian Council of Medical Research)"
+    region: "New Delhi / Pan-India"
+    vacancy_urls:
+      - "https://www.icmr.gov.in/employment-opportunities"
+    faculty_urls: []
+    search_domain: "icmr.gov.in"
+
+  - name: "CSIR-CCMB (Centre for Cellular & Molecular Biology)"
+    region: "Hyderabad"
+    vacancy_urls:
+      - "https://www.ccmb.res.in/Careers/Project-Positions"
+    faculty_urls:
+      - "https://www.ccmb.res.in/People/Research-Group"
+    search_domain: "ccmb.res.in"
+
+  - name: "NIBMG (National Institute of Biomedical Genomics)"
+    region: "Kalyani, WB"
+    vacancy_urls:
+      - "https://www.nibmg.ac.in/p/recruitment"
+    faculty_urls:
+      - "https://www.nibmg.ac.in/p/faculty"
+    search_domain: "nibmg.ac.in"
+
+  - name: "IIT Kanpur (BSBE)"
+    region: "Kanpur, UP (North India)"
+    vacancy_urls:
+      - "https://www.iitk.ac.in/dord/scientific-and-research-staff"
+    faculty_urls:
+      - "https://www.iitk.ac.in/bsbe/faculty"
+    search_domain: "iitk.ac.in"
+
+  - name: "Banaras Hindu University (BHU)"
+    region: "Varanasi, UP (North India)"
+    vacancy_urls:
+      - "https://www.bhu.ac.in/Site/Jobs/1_2_16_Main-Site"
+    faculty_urls:
+      - "https://www.bhu.ac.in/Site/DepartmentFaculty/1_2_16_Main-Site-Department-of-Biochemistry"
+    search_domain: "bhu.ac.in"
+
+  - name: "Panjab University (Microbial Biotech & Bioinformatics)"
+    region: "Chandigarh (North India)"
+    vacancy_urls:
+      - "https://jobs.puchd.ac.in/"
+    faculty_urls:
+      - "https://mbt.puchd.ac.in/show-faculty.php"
+    search_domain: "puchd.ac.in"
+
+  - name: "AIIMS Rishikesh"
+    region: "Rishikesh, Uttarakhand (North India)"
+    vacancy_urls:
+      - "https://aiimsrishikesh.edu.in/a1_1/?page_id=2533"
+    faculty_urls: []
+    search_domain: "aiimsrishikesh.edu.in"
+
+  - name: "CSIR-NCL (National Chemical Laboratory)"
+    region: "Pune, Maharashtra"
+    vacancy_urls:
+      - "https://www.ncl-india.org/files/JoinUs/JobVacancies/TemporaryJobs.aspx"
+    faculty_urls: []
+    search_domain: "ncl-india.org"
+
+  - name: "CSIR-IICB (Indian Institute of Chemical Biology)"
+    region: "Kolkata, WB"
+    vacancy_urls:
+      - "https://www.iicb.res.in/careers"
+    faculty_urls:
+      - "https://www.iicb.res.in/scientists"
+    search_domain: "iicb.res.in"
+
+  - name: "IISc Bengaluru (Computational & Systems Biology)"
+    region: "Bengaluru"
+    vacancy_urls:
+      - "https://iisc.ac.in/positions-open/"
+    faculty_urls:
+      - "https://bsse.iisc.ac.in/faculty/"
+    search_domain: "iisc.ac.in"
+
+  - name: "NCBS / inStem / C-CAMP (Bangalore Life Science Cluster)"
+    region: "Bengaluru"
+    vacancy_urls:
+      - "https://www.ncbs.res.in/temporaryjobs/"
+      - "https://www.instem.res.in/jobportal/"
+      - "https://www.ccamp.res.in/"
+    faculty_urls:
+      - "https://www.ncbs.res.in/faculty"
+    search_domain: "ncbs.res.in"
+
+  - name: "IISER Mohali"
+    region: "Mohali / Chandigarh (North India)"
+    vacancy_urls:
+      - "https://www.iisermohali.ac.in/news-announcements/project-positions"
+    faculty_urls:
+      - "https://www.iisermohali.ac.in/faculty/dbs"
+    search_domain: "iisermohali.ac.in"
+
+  - name: "IISER Pune"
+    region: "Pune"
+    vacancy_urls:
+      - "https://www.iiserpune.ac.in/opportunities/openings"
+    faculty_urls:
+      - "https://www.iiserpune.ac.in/research/department/biology"
+    search_domain: "iiserpune.ac.in"
+
+  - name: "BRIC-NCCS (National Centre for Cell Science)"
+    region: "Pune"
+    vacancy_urls:
+      - "https://www.nccs.res.in/Career/1"
+    faculty_urls: []
+    search_domain: "nccs.res.in"
+
+  - name: "BRIC-CDFD (Centre for DNA Fingerprinting & Diagnostics)"
+    region: "Hyderabad"
+    vacancy_urls:
+      - "https://www.cdfd.org.in/recruitments.html"
+    faculty_urls: []
+    search_domain: "cdfd.org.in"
+
+  - name: "BRIC-RGCB (Rajiv Gandhi Centre for Biotechnology)"
+    region: "Thiruvananthapuram"
+    vacancy_urls:
+      - "https://www.rgcb.res.in/jobs.php"
+    faculty_urls: []
+    search_domain: "rgcb.res.in"
+
+  - name: "BRIC-NABI (National Agri-Food Biotechnology Institute)"
+    region: "Mohali (North India)"
+    vacancy_urls:
+      - "https://nabi.res.in/backend/web/index.php?r=site/vacancies"
+    faculty_urls: []
+    search_domain: "nabi.res.in"
+
+  - name: "TIFR Hyderabad"
+    region: "Hyderabad"
+    vacancy_urls:
+      - "https://www.tifrh.res.in/index.php/open-positions/"
+    faculty_urls: []
+    search_domain: "tifrh.res.in"
+
+  - name: "TIGS (Tata Institute for Genetics and Society)"
+    region: "Bengaluru"
+    vacancy_urls:
+      - "https://tigs.res.in/careers/"
+    faculty_urls: []
+    search_domain: "tigs.res.in"
+
+  - name: "IIT Bombay (BSBE)"
+    region: "Mumbai"
+    vacancy_urls:
+      - "https://www.ircc.iitb.ac.in/IRCC-Webpage/rnd/HRMSLoginPage.jsp"
+    faculty_urls:
+      - "https://www.bio.iitb.ac.in/people/faculty/"
+    search_domain: "iitb.ac.in"
+
+  - name: "IIT Madras (IBSE — Integrative Biology & Systems Medicine)"
+    region: "Chennai"
+    vacancy_urls:
+      - "https://ibse.iitm.ac.in/opportunities/"
+    faculty_urls:
+      - "https://ibse.iitm.ac.in/people/"
+    search_domain: "iitm.ac.in"
+
+# =============================================================================
+# TRACK B: Actively Hiring Private Biotech, Clinical Genomics & Life-Sciences Firms
+# Inspected for open roles & verifiable direct HR/Careers emails (NO Easy Apply).
+# =============================================================================
+private_companies:
+  # --- Life-Sciences Consulting & Pharma Analytics (North India / NCR Heavy) ---
+  - name: "ProcDNA"
+    sector: "Life-Sciences Consulting & Pharma Analytics"
+    location: "Gurugram, Haryana (North India)"
+    urls:
+      - "https://www.procdna.com/careers"
+      - "https://www.procdna.com/contact-us"
+    domain: "procdna.com"
+
+  - name: "Axtria"
+    sector: "Life-Sciences Analytics & Cloud Software"
+    location: "Gurugram / Noida, NCR (North India)"
+    urls:
+      - "https://www.axtria.com/careers/"
+      - "https://www.axtria.com/contact-us/"
+    domain: "axtria.com"
+
+  - name: "PharmaACE"
+    sector: "Life-Sciences Consulting & Analytics"
+    location: "Gurugram / Pune (North India)"
+    urls:
+      - "https://www.pharmaace.com/careers/"
+      - "https://www.pharmaace.com/contact-us/"
+    domain: "pharmaace.com"
+
+  - name: "Prescient Healthcare Group"
+    sector: "Biopharma Strategy & Intelligence Consulting"
+    location: "Gurugram, Haryana (North India)"
+    urls:
+      - "https://prescienthg.com/careers/"
+      - "https://prescienthg.com/contact-us/"
+    domain: "prescienthg.com"
+
+  - name: "DelveInsight"
+    sector: "Healthcare & Life-Sciences Market Research Consulting"
+    location: "New Delhi / Noida (North India)"
+    urls:
+      - "https://www.delveinsight.com/careers"
+      - "https://www.delveinsight.com/contact-us"
+    domain: "delveinsight.com"
+
+  - name: "Trinity Life Sciences"
+    sector: "Life-Sciences Commercial Strategy & Analytics"
+    location: "Gurugram / Bengaluru"
+    urls:
+      - "https://trinitylifesciences.com/careers/"
+    domain: "trinitylifesciences.com"
+
+  - name: "Beghou Consulting"
+    sector: "Life-Sciences Analytics & Consulting"
+    location: "Pune / India Remote"
+    urls:
+      - "https://beghouconsulting.com/careers/"
+    domain: "beghouconsulting.com"
+
+  - name: "Indegene"
+    sector: "Life-Sciences Commercialization & Medical Analytics"
+    location: "Bengaluru / Hyderabad / Remote"
+    urls:
+      - "https://www.indegene.com/careers"
+    domain: "indegene.com"
+
+  # --- Private Genomics, Bioinformatics & Biotech Labs (NCR First, then Pan-India) ---
+  - name: "Elucidata"
+    sector: "Bioinformatics & Multi-Omics AI Platform (Polly)"
+    location: "New Delhi / NCR / Remote (North India)"
+    urls:
+      - "https://www.elucidata.io/careers"
+      - "https://www.elucidata.io/contact"
+    domain: "elucidata.io"
+
+  - name: "Vgenomics"
+    sector: "Rare Disease Genomics & Bioinformatics Startup"
+    location: "New Delhi / Noida (North India)"
+    urls:
+      - "https://www.vgenomics.in/careers"
+      - "https://www.vgenomics.in/contact"
+    domain: "vgenomics.in"
+
+  - name: "Premas Life Sciences"
+    sector: "Genomics, NGS & Biotech Solutions"
+    location: "New Delhi / Gurugram (North India)"
+    urls:
+      - "https://www.premaslifesciences.com/careers"
+      - "https://www.premaslifesciences.com/contact-us"
+    domain: "premaslifesciences.com"
+
+  - name: "CORE Diagnostics"
+    sector: "Clinical Genomics & Oncology Molecular Diagnostics"
+    location: "Gurugram, Haryana (North India)"
+    urls:
+      - "https://www.corediagnostics.in/careers"
+      - "https://www.corediagnostics.in/contact-us"
+    domain: "corediagnostics.in"
+
+  - name: "Redcliffe Labs"
+    sector: "Clinical Genomics & Diagnostics"
+    location: "Noida, NCR (North India)"
+    urls:
+      - "https://redcliffelabs.com/careers"
+      - "https://redcliffelabs.com/contact-us"
+    domain: "redcliffelabs.com"
+
+  - name: "MedGenome Labs"
+    sector: "Clinical Genomics & Precision Medicine"
+    location: "Bengaluru / Delhi NCR"
+    urls:
+      - "https://www.medgenome.com/careers/"
+      - "https://www.medgenome.com/contact-us/"
+    domain: "medgenome.com"
+
+  - name: "Strand Life Sciences"
+    sector: "Clinical Genomics & Bioinformatics Software"
+    location: "Bengaluru / India"
+    urls:
+      - "https://strandls.com/careers/"
+      - "https://strandls.com/contact-us/"
+    domain: "strandls.com"
+
+  - name: "Bionivid Technology"
+    sector: "NGS Bioinformatics & Multi-Omics Analytics"
+    location: "Bengaluru / Remote"
+    urls:
+      - "https://bionivid.com/careers/"
+      - "https://bionivid.com/contact-us/"
+    domain: "bionivid.com"
+
+  - name: "Nucleome Informatics"
+    sector: "Long-Read Genomics, Multi-Omics & Bioinformatics"
+    location: "Hyderabad"
+    urls:
+      - "https://www.nucleomeinfo.com/careers/"
+      - "https://www.nucleomeinfo.com/contact/"
+    domain: "nucleomeinfo.com"
+
+  - name: "Aganitha AI"
+    sector: "Computational Biology & AI-Driven Biopharma R&D"
+    location: "Hyderabad / Remote"
+    urls:
+      - "https://www.aganitha.ai/careers/"
+      - "https://www.aganitha.ai/contact/"
+    domain: "aganitha.ai"
+
+  - name: "Genotypic Technology"
+    sector: "Genomics & Transcriptomics Services"
+    location: "Bengaluru"
+    urls:
+      - "https://www.genotypic.co.in/careers/"
+      - "https://www.genotypic.co.in/contact-us/"
+    domain: "genotypic.co.in"
+
+  - name: "MapmyGenome"
+    sector: "Personal Genomics & Molecular Diagnostics"
+    location: "Hyderabad / Delhi NCR"
+    urls:
+      - "https://mapmygenome.in/pages/careers"
+      - "https://mapmygenome.in/pages/contact-us"
+    domain: "mapmygenome.in"
+
+  - name: "4baseCare"
+    sector: "Precision Oncology & Clinical Genomics"
+    location: "Bengaluru"
+    urls:
+      - "https://www.4basecare.com/careers"
+      - "https://www.4basecare.com/contact-us"
+    domain: "4basecare.com"
+
+  - name: "Clevergene Biocorp"
+    sector: "NGS Sequencing & Bioinformatics Services"
+    location: "Bengaluru"
+    urls:
+      - "https://clevergene.in/careers/"
+      - "https://clevergene.in/contact-us/"
+    domain: "clevergene.in"
+
+  - name: "HaystackAnalytics"
+    sector: "Clinical Genomics & Infectious Disease / AMR Sequencing"
+    location: "Mumbai / Remote"
+    urls:
+      - "https://haystackanalytics.in/careers/"
+      - "https://haystackanalytics.in/contact-us/"
+    domain: "haystackanalytics.in"
+
+  - name: "Eurofins Genomics India"
+    sector: "Genomics & Bio-IT Services"
+    location: "Bengaluru"
+    urls:
+      - "https://www.eurofins.in/careers/"
+    domain: "eurofins.in"
+
+  - name: "PopVax"
+    sector: "Computational Vaccine Design & Genomics Biotech"
+    location: "Hyderabad"
+    urls:
+      - "https://popvax.com/careers"
+    domain: "popvax.com"
+
+# =============================================================================
+# High-Signal Bio & Life-Science RSS Feeds (Non-Naukri/Non-Indeed)
+# =============================================================================
+rss_feeds:
+  - name: "BioTecNika Bioinformatics & Life Sciences Jobs"
+    url: "https://www.biotecnika.org/category/jobs/bioinformatics-jobs/feed/"
+    track_hint: "auto"
+  - name: "BioTecNika Govt & CSIR/DBT Project Jobs"
+    url: "https://www.biotecnika.org/category/jobs/govt-jobs/feed/"
+    track_hint: "govt_project"
+  - name: "BioTecNika MSc Biotech/Life Sciences Jobs"
+    url: "https://www.biotecnika.org/category/jobs/msc-biotech-jobs/feed/"
+    track_hint: "auto"
+  - name: "IndiaBioscience Jobs"
+    url: "https://indiabioscience.org/jobs/rss"
+    track_hint: "govt_project"
+  - name: "BioStars Jobs"
+    url: "https://www.biostars.org/t/Jobs/rss/"
+    track_hint: "auto"
+
+# =============================================================================
+# Free Public Remote Job JSON APIs (Zero Auth, Zero Blocking)
+# =============================================================================
+public_apis:
+  - name: "Remotive Remote Jobs"
+    url: "https://remotive.com/api/remote-jobs?search=bioinformatics"
+    kind: "remotive"
+  - name: "Remotive Genomics/Life Sciences"
+    url: "https://remotive.com/api/remote-jobs?search=genomics"
+    kind: "remotive"
+  - name: "Arbeitnow Jobs"
+    url: "https://www.arbeitnow.com/api/job-board-api"
+    kind: "arbeitnow"
+
+# =============================================================================
+# YouTube Hiring Intelligence Channels & Search Queries
+# Extracts hiring announcements, active private labs/companies, URLs, and emails
+# =============================================================================
+youtube_sources:
+  rss_channels:
+    # BioTecNika official YouTube channel feed (resolved via handle/ID or search fallback)
+    - name: "BioTecNika YouTube"
+      channel_id: "UCKFkTEYYlQa0Xm9mwPSegyA"
+  search_queries:
+    - "site:youtube.com Biotecnika bioinformatics jobs hiring India 2025 OR 2026"
+    - "site:youtube.com bioinformatics clinical genomics companies hiring freshers India MSc"
+    - "site:youtube.com CSIR IGIB AIIMS THSTI Project Associate bioinformatics vacancy"
+    - "site:youtube.com life sciences consulting pharma analytics hiring Gurugram Delhi NCR freshers"
+
+# =============================================================================
+# Deep Web Search Queries (DuckDuckGo — Free, No API Key)
+# Strictly excludes Naukri/Indeed/Easy Apply via code blocklist.
+# =============================================================================
+web_search_queries:
+  govt_project:
+    - '("Project Associate" OR "Research Associate" OR "Research Assistant" OR "Project Technical Support") ("Bioinformatics" OR "Computational Biology" OR "Genomics") ("AIIMS" OR "CSIR-IGIB" OR "THSTI" OR "NII" OR "JMI" OR "JNU" OR "DU" OR "AMU") ("email" OR "send CV" OR "@")'
+    - '(site:aiims.edu OR site:igib.res.in OR site:thsti.res.in OR site:nii.res.in OR site:rcb.res.in OR site:nipgr.ac.in) ("Bioinformatics" OR "Genomics" OR "Computational Biology") ("Project Associate" OR "vacancy" OR "recruitment" OR "2026")'
+    - '(site:jmi.ac.in OR site:jnu.ac.in OR site:du.ac.in OR site:amu.ac.in OR site:iiitd.ac.in OR site:iitd.ac.in OR site:iitr.ac.in OR site:iitk.ac.in) ("Bioinformatics" OR "Computational Biology" OR "Antimicrobial Resistance" OR "Genomics") ("Project" OR "Associate" OR "Assistant" OR "email")'
+    - '(site:imtech.res.in OR site:cdri.res.in OR site:nbri.res.in OR site:ihbt.res.in OR site:ccmb.res.in OR site:icmr.gov.in OR site:nibmg.ac.in OR site:ncl-india.org OR site:iicb.res.in) ("Bioinformatics" OR "Computational Biology" OR "Genomics") ("Project Associate" OR "Project Technical Support" OR "email")'
+    - 'site:linkedin.com/posts ("Project Associate" OR "Research Assistant" OR "Research Associate" OR "Project Fellow") ("Bioinformatics" OR "Computational Biology" OR "Genomics" OR "AMR") ("India" OR "Delhi" OR "IIT" OR "CSIR" OR "AIIMS" OR "IISc") ("@" OR "email" OR "send your CV")'
+    - 'site:linkedin.com/posts ("hiring" OR "looking for" OR "opening") ("Bioinformatics" OR "Computational Biology" OR "NGS") ("M.Sc" OR "MSc" OR "fresher" OR "Project") ("Delhi" OR "NCR" OR "India") "@"'
+    - 'site:biotecnika.org ("Bioinformatics" OR "Computational Biology" OR "Genomics") ("Project Associate" OR "Research Assistant" OR "AIIMS" OR "CSIR" OR "ICMR" OR "DBT" OR "IIT" OR "JNU" OR "THSTI") ("email" OR "@")'
+    - 'site:indiabioscience.org/jobs ("Bioinformatics" OR "Computational Biology" OR "Genomics" OR "Project Associate" OR "Research Assistant")'
+    - '(site:iisc.ac.in OR site:ncbs.res.in OR site:tigs.res.in OR site:ibse.iitm.ac.in OR site:bio.iitb.ac.in OR site:icgeb.org) ("Bioinformatics" OR "Computational Biology" OR "Genomics") ("Project Associate" OR "Research Assistant" OR "openings" OR "apply") "@"'
+
+  faculty_pi:
+    - '(site:cb.iiitd.ac.in OR site:iiitd.ac.in) ("bioinformatics" OR "computational biology" OR "genomics" OR "AMR" OR "machine learning") ("@iiitd.ac.in")'
+    - '(site:igib.res.in) ("faculty" OR "scientist" OR "lab") ("genomics" OR "bioinformatics" OR "antimicrobial" OR "computational" OR "NGS") ("@igib.res.in" OR "@igib.in")'
+    - '(site:aiims.edu OR site:jmi.ac.in OR site:jnu.ac.in) ("professor" OR "faculty" OR "associate professor") ("bioinformatics" OR "computational biology" OR "antimicrobial resistance" OR "genomics" OR "structural biology") ("@aiims.edu" OR "@jmi.ac.in" OR "@jnu.ac.in" OR "@mail.jnu.ac.in")'
+    - '(site:du.ac.in OR site:amu.ac.in OR site:bhu.ac.in) ("professor" OR "faculty") ("bioinformatics" OR "antimicrobial resistance" OR "beta-lactamase" OR "genomics" OR "structural biology" OR "microbiology") ("@du.ac.in" OR "@amu.ac.in" OR "@bhu.ac.in" OR "@gmail.com")'
+    - '(site:iitd.ac.in OR site:iitr.ac.in OR site:iitk.ac.in) ("faculty" OR "professor") ("bioinformatics" OR "computational biology" OR "structural biology" OR "genomics" OR "protein" OR "docking") ("@iitd.ac.in" OR "@iitr.ac.in" OR "@iitk.ac.in")'
+    - '(site:thsti.res.in OR site:nii.res.in OR site:rcb.res.in OR site:nipgr.ac.in OR site:icgeb.org) ("faculty" OR "scientist" OR "group leader") ("bioinformatics" OR "computational" OR "genomics" OR "antimicrobial" OR "structural" OR "pathogen") "@"'
+    - '(site:imtech.res.in OR site:cdri.res.in OR site:nbri.res.in OR site:ihbt.res.in OR site:ccmb.res.in OR site:nibmg.ac.in) ("scientist" OR "faculty") ("bioinformatics" OR "antimicrobial resistance" OR "genomics" OR "computational biology" OR "protein structure") "@"'
+    - '(site:iisc.ac.in OR site:ncbs.res.in OR site:ibse.iitm.ac.in OR site:bio.iitb.ac.in) ("faculty" OR "professor") ("bioinformatics" OR "computational biology" OR "antimicrobial resistance" OR "structural biology" OR "genomics") "@"'
+    - 'site:linkedin.com/posts ("my lab" OR "our lab" OR "research group") ("bioinformatics" OR "computational biology" OR "genomics" OR "AMR") ("India" OR "IIT" OR "CSIR" OR "AIIMS" OR "JNU" OR "IISc") ("email" OR "@")'
+
+  private_job:
+    - '("Bioinformatics" OR "Clinical Genomics" OR "NGS Analyst" OR "Computational Biologist") ("Gurugram" OR "Noida" OR "Delhi" OR "Bengaluru" OR "Hyderabad" OR "Remote India") ("careers@" OR "hr@" OR "jobs@" OR "send your CV" OR "apply at") -site:naukri.com -site:indeed.com'
+    - '("ProcDNA" OR "Elucidata" OR "Vgenomics" OR "Premas Life Sciences" OR "CORE Diagnostics" OR "Redcliffe Labs") ("hiring" OR "careers" OR "analyst" OR "bioinformatics") ("@" OR "email")'
+    - '("MedGenome" OR "Strand Life Sciences" OR "Bionivid" OR "Nucleome" OR "Aganitha" OR "Genotypic" OR "HaystackAnalytics" OR "4baseCare" OR "Clevergene") ("bioinformatics" OR "genomics" OR "careers@" OR "hr@")'
+    - '("Life Sciences Consulting" OR "Pharma Analytics" OR "Healthcare Analytics") ("Gurugram" OR "Noida" OR "Delhi NCR") ("Axtria" OR "PharmaACE" OR "Prescient" OR "DelveInsight" OR "ProcDNA" OR "Trinity") ("hr@" OR "careers@" OR "campus_hr@")'
+    - 'site:biotecnika.org ("Bioinformatics" OR "Genomics" OR "NGS") ("Private" OR "Company" OR "Lab" OR "Analyst") ("apply" OR "email")'
