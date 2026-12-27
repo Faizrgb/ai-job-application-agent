@@ -258,6 +258,8 @@ class JobIdsPayload(BaseModel):
 
 class SampleTestPayload(BaseModel):
     test_email: str
+    topic: str = ""
+    sample_company: str = ""
     count: int = 5
 
 
@@ -398,7 +400,9 @@ def send_sample_test_emails(
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Send 1-10 distinct sample test emails over ONE reused SMTP_SSL connection to verify delivery & CV PDF."""
+    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send over ONE SMTP_SSL connection."""
+    import concurrent.futures
+
     sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
     if not st.has_gmail_credentials:
@@ -409,34 +413,62 @@ def send_sample_test_emails(
         raise HTTPException(status_code=400, detail="Enter a valid test recipient email address.")
 
     count = max(1, min(int(payload.count or 5), 10))
-    sender_name = st.sender_name or sess.cv_summary.get("full_name") or "Candidate"
+    topic = payload.topic.strip() or "Junior Bioinformatics Analyst"
+    base_org = payload.sample_company.strip()
     has_cv = st.cv_path.exists()
+    cv_profile = parse_cv(st.cv_path, st.cv_cache_path) if has_cv else None
+    sender_name = st.sender_name or (cv_profile.full_name if cv_profile else "") or "Candidate"
 
-    sample_roles = [
-        ("Junior Bioinformatics Analyst", "Sample Biotech Lab #1"),
-        ("Clinical Genomics Associate", "Sample Genomics Centre #2"),
-        ("Research Associate - Computational Biology", "Sample Research Institute #3"),
-        ("NGS Pipeline Engineer", "Sample Diagnostics Pvt. Ltd. #4"),
-        ("Life Sciences Data Analyst", "Sample Pharma R&D #5"),
-        ("Project Associate - Genomics", "Sample University Lab #6"),
-        ("Bioinformatics Application Specialist", "Sample Life Sciences #7"),
-        ("Molecular Data Curator", "Sample Precision Oncology #8"),
-        ("Junior Biostatistician", "Sample Clinical CRO #9"),
-        ("Discovery Informatics Trainee", "Sample Biopharma #10"),
+    sample_orgs = [
+        "Apex Genomics Labs",
+        "Helix Biotech Research",
+        "NovaBio Diagnostics",
+        "Veritas Life Sciences",
+        "CuraGenomics India",
+        "Orion Computational Biology",
+        "BioAxis Therapeutics",
+        "Synapse Molecular Labs",
+        "Meridian Pharma R&D",
+        "Vanguard Precision Health",
     ]
+
+    drafter = OutreachDrafter(st, cv_profile) if cv_profile is not None else None
+
+    def _draft_one(idx: int) -> tuple[int, str, str]:
+        org = f"{base_org}" if (base_org and count == 1) else (f"{base_org} (Sample #{idx + 1})" if base_org else sample_orgs[idx % len(sample_orgs)])
+        if drafter is not None:
+            opp = OpportunityRecord(
+                dedupe_key=f"sample_test::{idx}::{topic}",
+                track="private_job",
+                organization=org,
+                role_or_research_area=topic,
+                contact_name="Hiring Team",
+                contact_email=target,
+                location="India",
+                key_requirements=f"Target role/topic: {topic}",
+                source_url="https://sample.local/test",
+            )
+            draft, _ = drafter.draft_email(opp, pace_seconds=0.0)
+            subj = f"[Test {idx + 1}/{count}] {draft.subject}"
+            return idx, subj, draft.body
+
+        subj = f"[Test {idx + 1}/{count}] Application for {topic} - {sender_name}"
+        body = (
+            f"Dear Hiring Team,\n\n"
+            f"I am writing to apply for the {topic} position at {org}. "
+            f"This sample test email verifies your automated outreach formatting and delivery.\n\n"
+            f"Tip: Upload your CV PDF in Step 1 so your unaltered resume is parsed and attached automatically.\n\n"
+            f"Best regards,\n{sender_name}"
+        )
+        return idx, subj, body
+
+    # Draft concurrently (up to 5x faster when sending 5-10 AI-tailored sample emails!)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, count)) as ex:
+        drafted_list = sorted(ex.map(_draft_one, range(count)), key=lambda x: x[0])
 
     messages: list[EmailMessage] = []
     details: list[dict[str, Any]] = []
-    for i in range(count):
-        role, org = sample_roles[i % len(sample_roles)]
-        subject = f"[Sample Test {i + 1}/{count}] Application for {role} - {sender_name}"
-        body = (
-            f"Dear Hiring Team,\n\n"
-            f"This is automated sample test email #{i + 1} of {count} verifying outreach for the "
-            f"{role} position at {org}.\n\n"
-            f"{'Your unaltered CV PDF (' + st.cv_path.name + ') is attached to confirm attachment integrity.' if has_cv else 'Tip: Upload your CV PDF in Step 1 to also verify PDF attachment delivery.'}\n\n"
-            f"Best regards,\n{sender_name}"
-        )
+    for idx, subject, body in drafted_list:
         if has_cv:
             msg = build_email_message(
                 sender_name=sender_name,
@@ -453,7 +485,7 @@ def send_sample_test_emails(
             msg["Subject"] = subject
             msg.set_content(body, subtype="plain", charset="utf-8")
         messages.append(msg)
-        details.append({"index": i + 1, "subject": subject, "cv_attached": has_cv})
+        details.append({"index": idx + 1, "subject": subject, "body": body, "cv_attached": has_cv})
 
     try:
         sent_cnt = _send_batch_over_single_smtp(st, messages)
@@ -463,6 +495,7 @@ def send_sample_test_emails(
     return {
         "ok": True,
         "recipient": target,
+        "topic": topic,
         "requested": count,
         "sent": sent_cnt,
         "failed": count - sent_cnt,

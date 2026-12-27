@@ -557,15 +557,23 @@
         <div class="card-head">
           <div>
             <h2 class="card-title">3. Sample Email Delivery Test</h2>
-            <p class="card-sub">Send 1–10 distinct test emails (with your unaltered CV PDF) to your own test inbox to confirm Gmail SMTP works before real outreach.</p>
+            <p class="card-sub">Enter a Job Title / Topic and test email &mdash; the agent drafts real CV-tailored emails for that role, attaches your unaltered CV PDF automatically, and sends 1&ndash;10 samples.</p>
           </div>
           <span class="pill">Safe Sandbox Test</span>
         </div>
 
         <div class="grid2">
           <div class="field">
-            <label for="testEmail">Test Recipient Email</label>
+            <label for="testEmail">Test Recipient Email *</label>
             <input type="email" id="testEmail" placeholder="your-secondary-email@gmail.com" />
+          </div>
+          <div class="field">
+            <label for="testTopic">Job Title / Topic (What the Email Should Be Drafted For) *</label>
+            <input type="text" id="testTopic" placeholder="e.g. Junior Bioinformatician / Research Associate - NGS" />
+          </div>
+          <div class="field">
+            <label for="testCompany">Sample Company / Institute (Optional)</label>
+            <input type="text" id="testCompany" placeholder="Leave blank to auto-rotate sample biotech companies" />
           </div>
           <div class="field">
             <label>Number of Sample Emails</label>
@@ -580,7 +588,7 @@
         <div class="btn-row">
           <button class="btn btn-primary" id="btnTestSend" onclick="runSampleTest()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-            Send Sample Test Emails
+            Draft &amp; Send Sample Test Emails
           </button>
         </div>
         <div id="testOut"></div>
@@ -907,16 +915,18 @@ async function saveSetup() {
 
 async function runSampleTest() {
   const testEmail = document.getElementById('testEmail').value.trim();
+  const topic = document.getElementById('testTopic').value.trim() || 'Junior Bioinformatics Analyst';
+  const sampleCompany = document.getElementById('testCompany').value.trim();
   if (!testEmail || !testEmail.includes('@')) return toast('Enter a valid test recipient email first.');
-  if (!confirm(`Send ${testCountVal} distinct sample test email(s) to ${testEmail}?`)) return;
+  if (!confirm(`Draft & send ${testCountVal} CV-tailored sample email(s) for "${topic}" to ${testEmail}?`)) return;
   const btn = document.getElementById('btnTestSend');
   const out = document.getElementById('testOut');
-  btn.disabled = true; btn.textContent = `Sending ${testCountVal} test email(s)...`;
-  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Transmitting ${testCountVal} distinct sample emails via Gmail SMTP...</div>`;
+  btn.disabled = true; btn.textContent = `Drafting & sending ${testCountVal} sample(s)...`;
+  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting ${testCountVal} role-tailored email(s) for <strong>${esc(topic)}</strong> and sending via single SMTP session...</div>`;
   try {
     const r = await fetch('/api/test-send', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({test_email: testEmail, count: testCountVal}),
+      body: JSON.stringify({test_email: testEmail, topic, sample_company: sampleCompany, count: testCountVal}),
     });
     const d = await r.json();
     if (!r.ok) {
@@ -924,14 +934,14 @@ async function runSampleTest() {
       toast(d.detail || 'Test failed');
     } else {
       out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);">
-        <div style="color:#6ee7b7;font-weight:600;margin-bottom:6px;">Delivered ${d.sent}/${d.requested} sample test emails to ${esc(d.recipient)} (CV PDF Attached: ${d.cv_attached ? 'Yes' : 'No'})</div>
-        ${d.details.map(x => `<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-sec);margin-top:3px;">#${x.index} &middot; ${esc(x.subject)}</div>`).join('')}
+        <div style="color:#6ee7b7;font-weight:600;margin-bottom:6px;">Delivered ${d.sent}/${d.requested} tailored sample emails for "${esc(d.topic)}" to ${esc(d.recipient)} (CV PDF Attached: ${d.cv_attached ? 'Yes' : 'No'})</div>
+        ${d.details.map(x => `<details class="draft-acc"><summary>#${x.index} &middot; ${esc(x.subject)}</summary><div class="draft-body">${esc(x.body || '')}</div></details>`).join('')}
       </div>`;
       toast(`Sent ${d.sent}/${d.requested} sample emails!`);
     }
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send Sample Test Emails';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Draft &amp; Send Sample Test Emails';
   }
 }
 

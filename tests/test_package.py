@@ -190,13 +190,19 @@ def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
     r_cap_hi = client.post("/api/setup", json={"daily_send_limit": 99})
     assert r_cap_hi.json()["daily_send_limit"] == 40
 
-    # Sample test email sender (mocked single-connection SMTP, verifies 5 distinct emails + CV attachment)
+    # Sample test email sender (verifies custom Job Title/Topic drafting + CV PDF attachment + single SMTP reuse)
     with patch("web_app._send_batch_over_single_smtp", return_value=5) as mock_batch:
-        r_test = client.post("/api/test-send", json={"test_email": "tester@example.com", "count": 5})
+        r_test = client.post(
+            "/api/test-send",
+            json={"test_email": "tester@example.com", "topic": "Clinical Genomics Analyst", "count": 5},
+        )
         assert r_test.status_code == 200
         res_json = r_test.json()
         assert res_json["sent"] == 5
+        assert res_json["topic"] == "Clinical Genomics Analyst"
         assert res_json["cv_attached"] is True
+        assert "Clinical Genomics Analyst" in res_json["details"][0]["subject"]
+        assert "Aarav Sharma" in res_json["details"][0]["body"]
         assert mock_batch.call_count == 1
         assert len(mock_batch.call_args[0][1]) == 5
 
