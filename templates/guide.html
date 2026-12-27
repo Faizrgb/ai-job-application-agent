@@ -3,106 +3,50 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>API Key Guide — OutreachOS</title>
+<title>Setup Guide — OutreachOS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
-  :root {
-    --bg: #09090b; --card: #131316; --border: rgba(255,255,255,0.08); --text: #fafafa;
-    --sec: #a1a1aa; --emerald: #10b981; --violet: #c4b5fd;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; line-height: 1.6;
-    -webkit-font-smoothing: antialiased;
-  }
-  body::before {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-    background: radial-gradient(60% 35% at 50% -10%, rgba(16,185,129,0.11), transparent 70%);
-  }
-  .wrap { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
-  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
-  .back {
-    display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
-    background: #fafafa; color: #09090b; text-decoration: none; font-weight: 600; font-size: 13px;
-  }
-  .back:hover { background: #e4e4e7; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
-  .sub { font-size: 13px; color: var(--sec); margin-top: 2px; }
-  .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-    padding: 22px; margin-bottom: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
-  }
-  .badge {
-    font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-    background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.32); color: #6ee7b7;
-  }
-  h2 { margin: 0 0 10px; font-size: 16px; letter-spacing: -0.02em; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .step-num {
-    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
-    background: rgba(255,255,255,0.08); font-size: 12px; font-family: 'JetBrains Mono', monospace; color: #fff; flex-shrink: 0;
-  }
-  .steps { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
-  .step { display: flex; gap: 12px; align-items: flex-start; font-size: 13.5px; color: #e4e4e7; }
-  code {
-    font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #09090b;
-    border: 1px solid var(--border); color: #6ee7b7; padding: 2px 6px; border-radius: 5px;
-  }
-  a.ext { color: var(--violet); font-weight: 500; text-decoration: none; border-bottom: 1px dashed rgba(196,181,253,0.4); }
-  a.ext:hover { color: #fff; border-bottom-color: #fff; }
-  .callout { margin-top: 12px; padding: 11px 14px; border-radius: 10px; font-size: 12.5px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.28); color: #a7f3d0; }
+  :root { --bg:#09090b; --card:#131316; --border:rgba(255,255,255,0.08); --text:#fafafa; --sec:#a1a1aa; --violet:#c4b5fd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:'Inter',-apple-system,sans-serif; line-height:1.6; }
+  .wrap { max-width:740px; margin:0 auto; padding:28px 18px 80px; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:24px; }
+  .back { padding:8px 14px; border-radius:9px; background:#fafafa; color:#09090b; text-decoration:none; font-weight:600; font-size:13px; }
+  h1 { margin:0; font-size:22px; letter-spacing:-0.03em; }
+  .sub { font-size:13px; color:var(--sec); }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:22px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:16px; }
+  .steps { display:flex; flex-direction:column; gap:10px; margin:12px 0; }
+  .step { display:flex; gap:12px; font-size:13.5px; color:#e4e4e7; }
+  .step-num { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:6px; background:rgba(255,255,255,0.08); font-size:12px; font-family:'JetBrains Mono',monospace; flex-shrink:0; }
+  code { font-family:'JetBrains Mono',monospace; font-size:12px; background:#09090b; border:1px solid var(--border); color:#6ee7b7; padding:2px 6px; border-radius:5px; }
+  a.ext { color:var(--violet); font-weight:500; text-decoration:none; border-bottom:1px dashed rgba(196,181,253,0.4); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="top">
-    <div>
-      <h1>60-Second Free API Key Guide</h1>
-      <div class="sub">Zero Google passwords, zero Google Cloud Console &mdash; just copy &amp; paste two free keys.</div>
-    </div>
+    <div><h1>Setup Guide &mdash; OutreachOS</h1><div class="sub">Free Gemini API Key + 16-Character Gmail App Password</div></div>
     <a class="back" href="/">&larr; Back to App</a>
   </div>
 
-  <!-- 1. FREE GEMINI KEY -->
   <div class="card">
-    <h2>1. Free Gemini API Key (Google AI Studio &mdash; $0 Forever) <span class="badge">LIVE MODEL FETCH</span></h2>
-    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
-      Log in separately on Google AI Studio (not inside OutreachOS), copy your free key, and paste it into Step 2:
-    </p>
+    <h2>1. Free Gemini API Key (Google AI Studio &mdash; $0)</h2>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> in another tab and sign into your Google account there.</div></div>
-      <div class="step"><span class="step-num">2</span><div>Click <strong>Create API key</strong> (skip billing / no credit card needed) and copy the key starting with <code>AIza...</code>.</div></div>
-      <div class="step"><span class="step-num">3</span><div>Paste it into <strong>OutreachOS &rarr; Step 2 &rarr; Free Gemini API Key</strong> and click <strong>Save Settings</strong>. OutreachOS automatically pulls live Gemini models into the dropdown!</div></div>
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> in another tab and sign in there.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Click <strong>Create API key</strong> (no credit card needed) and copy your key.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Paste into <strong>Step 2</strong> &rarr; click <strong>Save Settings</strong> &rarr; live Gemini models load automatically into the dropdown.</div></div>
     </div>
   </div>
 
-  <!-- 2. FREE BREVO EMAIL API KEY -->
-  <div class="card" style="border-color:rgba(16,185,129,0.32);">
-    <h2>2. Free Email API Key (Brevo &mdash; 300 Emails/Day, $0, No Card) <span class="badge">WORKS ON WEB</span></h2>
-    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
-      Never enter your Gmail password! Brevo sends your job applications + unaltered CV PDF over <strong>HTTPS Port 443</strong> (so it works 100% on Render Free with zero SMTP errors), and sets <strong>Reply-To</strong> directly to your Gmail.
-    </p>
+  <div class="card">
+    <h2>2. 16-Character Gmail App Password</h2>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Sign up free (no credit card) at <a class="ext" href="https://app.brevo.com/" target="_blank">app.brevo.com</a> using your Gmail address (e.g. <code>you@gmail.com</code>) and click the verification link in your inbox.</div></div>
-      <div class="step"><span class="step-num">2</span><div>Open <a class="ext" href="https://app.brevo.com/settings/keys/api" target="_blank">SMTP &amp; API &rarr; API Keys</a> &rarr; click <strong>Generate a new API key</strong> &rarr; copy the key starting with <code>xkeysib-...</code>.</div></div>
-      <div class="step"><span class="step-num">3</span><div>Paste your Gmail address + Brevo API Key into <strong>OutreachOS &rarr; Step 2</strong> and click <strong>Save Settings</strong>. Ready to test &amp; send immediately!</div></div>
-    </div>
-    <div class="callout">
-      <strong>100% Private:</strong> You never give OutreachOS your Google password, and keys vanish automatically when you click <em>Clear Session &amp; Keys</em> or after 4 hours.
-    </div>
-  </div>
-
-  <!-- 3. LOCAL PC / TERMUX OPTIONAL -->
-  <div class="card" id="local-smtp">
-    <h2>3. Optional: Local PC / Samsung Termux Direct Gmail SMTP</h2>
-    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
-      Only if you run OutreachOS locally on your own laptop/Termux instead of the web app:
-    </p>
-    <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Enable 2-Step Verification at <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a>.</div></div>
-      <div class="step"><span class="step-num">2</span><div>Generate a 16-character App Password at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> and paste it under the collapsed Local SMTP section in Step 2.</div></div>
+      <div class="step"><span class="step-num">1</span><div>Turn ON <strong>2-Step Verification</strong> at <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a>.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Open <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> &rarr; enter <code>JobAgent</code> &rarr; click <strong>Create</strong>.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Copy the 16-character password (<code>xxxx xxxx xxxx xxxx</code>) and paste it into <strong>Step 2</strong>. Never use your normal Gmail password.</div></div>
     </div>
   </div>
 </div>

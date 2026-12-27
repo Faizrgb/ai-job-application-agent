@@ -467,14 +467,14 @@
         </div>
       </div>
 
-      <!-- STEP 2: SIMPLE API KEYS (ZERO PASSWORDS!) -->
+      <!-- STEP 2: SIMPLE CREDENTIALS & AI MODEL -->
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">2. Paste Your Free API Keys (Zero Passwords)</h2>
-            <p class="card-sub">Never enter your Google password here. Log in separately on AI Studio / Brevo, copy your free keys, and paste below.</p>
+            <h2 class="card-title">2. Gemini API Key &amp; Gmail Settings</h2>
+            <p class="card-sub">Stored strictly in temporary session RAM &mdash; wiped on Clear Session or after 4 hours.</p>
           </div>
-          <span class="pill ok">No Password Login</span>
+          <span class="pill violet">$0 Free Tier Ready</span>
         </div>
 
         <div class="grid2">
@@ -484,7 +484,7 @@
               <a class="field-link" href="https://aistudio.google.com/apikey" target="_blank">Get free key &nearr;</a>
             </div>
             <div class="input-wrap">
-              <input type="password" id="geminiKey" placeholder="AIza... (paste &amp; click Save to load models)" autocomplete="off" />
+              <input type="password" id="geminiKey" placeholder="Paste key &amp; Save to pull live models" autocomplete="off" />
               <button type="button" class="eye-btn" onclick="toggleVis('geminiKey')" title="Show/Hide">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -505,21 +505,18 @@
           </div>
 
           <div class="field">
-            <div class="field-head">
-              <label for="gmailAddr">Your Sender Email (Replies come here)</label>
-              <span style="font-size:11px;color:var(--text-dim);">No password needed</span>
-            </div>
+            <label for="gmailAddr">Gmail Address</label>
             <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
           </div>
 
           <div class="field">
             <div class="field-head">
-              <label for="brevoKey">Free Brevo Email API Key (300/day &middot; $0)</label>
-              <a class="field-link" href="https://app.brevo.com/settings/keys/api" target="_blank">Get free key &nearr;</a>
+              <label for="gmailPass">16-Char Gmail App Password</label>
+              <a class="field-link" href="/guide" target="_blank">How to create &nearr;</a>
             </div>
             <div class="input-wrap">
-              <input type="password" id="brevoKey" placeholder="xkeysib-... (HTTPS 443, works on Render Free)" autocomplete="off" />
-              <button type="button" class="eye-btn" onclick="toggleVis('brevoKey')" title="Show/Hide">
+              <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
+              <button type="button" class="eye-btn" onclick="toggleVis('gmailPass')" title="Show/Hide">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
             </div>
@@ -541,22 +538,6 @@
             </div>
           </div>
         </div>
-
-        <details id="localSmtpBox" style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px;">
-          <summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">Running locally on PC / Samsung Termux? Optional Direct Gmail SMTP</summary>
-          <div class="field" style="margin-top:10px;max-width:440px;">
-            <div class="field-head">
-              <label for="gmailPass">16-Char Gmail App Password (Local PC / Termux Only)</label>
-              <a class="field-link" href="/guide#local-smtp" target="_blank">Guide &nearr;</a>
-            </div>
-            <div class="input-wrap">
-              <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
-              <button type="button" class="eye-btn" onclick="toggleVis('gmailPass')" title="Show/Hide">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-          </div>
-        </details>
 
         <label class="switch-card">
           <div>
@@ -870,17 +851,13 @@ async function refreshState() {
   document.getElementById('lblCv').textContent = s.cv_uploaded ? 'Ready' : 'Missing';
   document.getElementById('dotGem').className = 'dot ' + (s.has_gemini_key ? 'ok' : 'off');
   document.getElementById('lblGem').textContent = s.has_gemini_key ? 'Connected' : 'Zero-Key';
-  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'warn');
-  document.getElementById('lblMail').textContent = s.has_brevo_key ? 'Brevo API' : (s.has_gmail_smtp ? 'Local SMTP' : 'Not Set');
+  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'off');
+  document.getElementById('lblMail').textContent = s.has_gmail ? 'Ready' : 'Not Set';
   document.getElementById('dotMode').className = 'dot ' + (s.dry_run ? 'warn' : 'ok');
   document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live Send';
   document.getElementById('lblQuota').textContent = `${s.sent_today} / ${s.daily_send_limit}`;
   document.getElementById('quotaFill').style.width = Math.min(100, Math.round((s.sent_today / Math.max(1, s.daily_send_limit)) * 100)) + '%';
   document.getElementById('navJobCount').textContent = s.total_jobs;
-
-  if (s.local_mode && !s.has_brevo_key) {
-    document.getElementById('localSmtpBox').open = true;
-  }
 
   document.getElementById('mSubStatus').textContent = s.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
   document.getElementById('mQuotaPill').textContent = `${s.sent_today}/${s.daily_send_limit}`;
@@ -922,7 +899,6 @@ async function saveSetup() {
   const body = {
     gemini_api_key: rawGem,
     gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
-    brevo_api_key: document.getElementById('brevoKey').value.trim(),
     gmail_address: document.getElementById('gmailAddr').value.trim(),
     gmail_app_password: document.getElementById('gmailPass').value.trim(),
     sender_name: document.getElementById('senderName').value.trim(),
@@ -933,9 +909,8 @@ async function saveSetup() {
   const d = await r.json();
   if (!r.ok) return toast(d.detail || 'Save failed');
   document.getElementById('geminiKey').value = '';
-  document.getElementById('brevoKey').value = '';
   document.getElementById('gmailPass').value = '';
-  toast('API keys & settings saved in session RAM');
+  toast('Settings saved in session RAM');
   await refreshState();
   if (rawGem) await loadModels(true);
 }

@@ -34,7 +34,6 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from chat_engine import AgentChatEngine
-from src.brevo_mailer import send_via_brevo_api
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.cv_parser import parse_cv
 from src.drafter import OutreachDrafter
@@ -174,7 +173,6 @@ def _create_session(sid: str) -> UserSession:
         gemini_api_key="",
         gemini_extraction_model="gemini-3.5-flash-lite",
         gemini_drafting_model="gemini-3.5-flash-lite",
-        brevo_api_key="",
         gmail_address="",
         gmail_app_password="",
         sender_name="",
@@ -235,7 +233,6 @@ async def security_headers_middleware(request: Request, call_next):
 class SetupPayload(BaseModel):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
-    brevo_api_key: str = ""
     gmail_address: str = ""
     gmail_app_password: str = ""
     sender_name: str = ""
@@ -353,9 +350,7 @@ def get_state(request: Request, response: Response, job_agent_sid: str | None = 
         "local_mode": LOCAL_MODE,
         "has_gemini_key": sess.settings.has_gemini_key,
         "gemini_model": sess.settings.gemini_drafting_model,
-        "has_brevo_key": sess.settings.has_brevo_key,
-        "has_gmail": sess.settings.can_send_email,
-        "has_gmail_smtp": sess.settings.has_gmail_credentials,
+        "has_gmail": sess.settings.has_gmail_credentials,
         "gmail_address": sess.settings.gmail_address,
         "sender_name": sess.settings.sender_name,
         "dry_run": sess.settings.dry_run,
@@ -384,8 +379,6 @@ def save_setup(
     if payload.gemini_model.strip():
         st.gemini_drafting_model = payload.gemini_model.strip()
         st.gemini_extraction_model = payload.gemini_model.strip()
-    if payload.brevo_api_key.strip():
-        st.brevo_api_key = payload.brevo_api_key.strip()
     if payload.gmail_address.strip():
         st.gmail_address = payload.gmail_address.strip()
     if payload.gmail_app_password.strip():
@@ -429,8 +422,8 @@ def _format_send_error(exc: Exception) -> str:
     msg = str(exc)
     if "101" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
         return (
-            "Cloud Free Tier blocks direct SMTP ports (465/587). "
-            "Paste a free Brevo Email API Key (300/day, $0, zero Google passwords) in Step 2 — it sends over HTTPS Port 443!"
+            "Render Free Tier blocks outbound SMTP ports (465/587). "
+            "Run locally on Windows PC or Samsung Termux (LOCAL_MODE=true python web_app.py) for direct Gmail SMTP sending!"
         )
     return msg[:220]
 
@@ -442,13 +435,13 @@ def send_sample_test_emails(
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send via Brevo HTTPS API or Local SMTP."""
+    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send via Gmail SMTP."""
     sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
-    if not st.can_send_email:
+    if not st.has_gmail_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Paste your Sender Email + free Brevo Email API Key in Step 2 first (300/day, $0, zero Google passwords).",
+            detail="Enter your Gmail Address + 16-character Gmail App Password in Step 2 first.",
         )
 
     target = normalize_email(payload.test_email)
@@ -516,53 +509,32 @@ def send_sample_test_emails(
         for idx, subj, body in drafted_list
     ]
 
-    if st.has_brevo_key:
-        sent_cnt = 0
-        try:
-            for idx, subj, body in drafted_list:
-                send_via_brevo_api(
-                    api_key=st.brevo_api_key,
-                    sender_email=st.gmail_address,
-                    sender_name=sender_name,
-                    recipient_email=target,
-                    subject=subj,
-                    body=body,
-                    cv_path=st.cv_path if has_cv else None,
-                )
-                sent_cnt += 1
-                if idx < count - 1:
-                    time.sleep(0.8)
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Email API send failed: {str(exc)[:220]}")
-        transport = "brevo_api"
-    else:
-        messages: list[EmailMessage] = []
-        for _, subj, body in drafted_list:
-            if has_cv:
-                msg = build_email_message(
-                    sender_name=sender_name,
-                    sender_email=st.gmail_address,
-                    recipient_email=target,
-                    subject=subj,
-                    body=body,
-                    cv_path=st.cv_path,
-                )
-            else:
-                msg = EmailMessage()
-                msg["From"] = f"{sender_name} <{st.gmail_address}>"
-                msg["To"] = target
-                msg["Subject"] = subj
-                msg.set_content(body, subtype="plain", charset="utf-8")
-            messages.append(msg)
-        try:
-            sent_cnt = _send_batch_over_single_smtp(st, messages)
-        except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Test send failed: {_format_send_error(exc)}")
-        transport = "direct_smtp"
+    messages: list[EmailMessage] = []
+    for _, subj, body in drafted_list:
+        if has_cv:
+            msg = build_email_message(
+                sender_name=sender_name,
+                sender_email=st.gmail_address,
+                recipient_email=target,
+                subject=subj,
+                body=body,
+                cv_path=st.cv_path,
+            )
+        else:
+            msg = EmailMessage()
+            msg["From"] = f"{sender_name} <{st.gmail_address}>"
+            msg["To"] = target
+            msg["Subject"] = subj
+            msg.set_content(body, subtype="plain", charset="utf-8")
+        messages.append(msg)
+    try:
+        sent_cnt = _send_batch_over_single_smtp(st, messages)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Test send failed: {_format_send_error(exc)}")
 
     return {
         "ok": True,
-        "transport": transport,
+        "transport": "direct_smtp",
         "recipient": target,
         "topic": topic,
         "requested": count,
@@ -811,26 +783,15 @@ def _background_send_worker(sess: UserSession, ticked_ids: list[int]) -> None:
 
             try:
                 state.current_note = f"Sending {idx + 1}/{len(work_ids)} to {opp.organization} ({opp.contact_email})..."
-                if st.has_brevo_key:
-                    send_via_brevo_api(
-                        api_key=st.brevo_api_key,
-                        sender_email=st.gmail_address,
-                        sender_name=sender_name,
-                        recipient_email=opp.contact_email,
-                        subject=opp.email_subject,
-                        body=opp.email_body,
-                        cv_path=st.cv_path,
-                    )
-                else:
-                    msg = build_email_message(
-                        sender_name=sender_name,
-                        sender_email=st.gmail_address,
-                        recipient_email=opp.contact_email,
-                        subject=opp.email_subject,
-                        body=opp.email_body,
-                        cv_path=st.cv_path,
-                    )
-                    mailer._smtp_transmit(msg)
+                msg = build_email_message(
+                    sender_name=sender_name,
+                    sender_email=st.gmail_address,
+                    recipient_email=opp.contact_email,
+                    subject=opp.email_subject,
+                    body=opp.email_body,
+                    cv_path=st.cv_path,
+                )
+                mailer._smtp_transmit(msg)
                 store.mark_sent(opp.id)
                 state.sent += 1
             except Exception as exc:
@@ -871,10 +832,10 @@ def send_jobs(
         raise HTTPException(status_code=409, detail="A send batch is already running — watch live progress or click Stop.")
     if not sess.settings.cv_path.exists():
         raise HTTPException(status_code=400, detail="Upload your CV PDF in the Setup tab first.")
-    if not sess.settings.dry_run and not sess.settings.can_send_email:
+    if not sess.settings.dry_run and not sess.settings.has_gmail_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Paste your Sender Email + free Brevo Email API Key in Step 2 before live sending.",
+            detail="Enter your Gmail Address + 16-character App Password in Step 2 before live sending.",
         )
 
     ticked = [int(i) for i in dict.fromkeys(payload.ids)][: sess.settings.daily_send_limit]
@@ -913,26 +874,12 @@ def send_stop(request: Request, response: Response, job_agent_sid: str | None = 
 @app.post("/api/gmail-audit")
 def gmail_audit(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
     sess = _get_session(request, response, job_agent_sid)
-    store = ApplicationStore(sess.settings.db_path)
-    if sess.settings.has_brevo_key and not sess.settings.has_gmail_credentials:
-        sent_cnt = len(store.list_opportunities(statuses=["sent"]))
-        return {
-            "mode": "api_key_privacy",
-            "total_sent_tracked": sent_cnt,
-            "delivered_cleanly": sent_cnt,
-            "bounce_count": 0,
-            "bounces": [],
-            "replies": [],
-            "note": (
-                "Zero-Password Privacy Mode: Because you never entered a Gmail password, OutreachOS cannot read your inbox. "
-                "Check your Brevo Dashboard -> Transactional Logs for real-time delivery/opens, and your Gmail Inbox for HR replies!"
-            ),
-        }
     if not sess.settings.has_gmail_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Inbox IMAP scan is only for Local PC/Termux mode. On Web Mode, check Brevo Logs & your Gmail Inbox directly.",
+            detail="Enter your Gmail Address + 16-character Gmail App Password in Setup first.",
         )
+    store = ApplicationStore(sess.settings.db_path)
     try:
         return audit_gmail_inbox(
             gmail_address=sess.settings.gmail_address,

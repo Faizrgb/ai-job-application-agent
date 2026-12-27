@@ -54,8 +54,7 @@ class Settings:
     gemini_extraction_model: str = "gemini-3.5-flash-lite"
     gemini_drafting_model: str = "gemini-3.5-flash-lite"
 
-    # Email Delivery: Free Brevo API Key (HTTPS 443, works on Render Free, zero passwords) or Local SMTP
-    brevo_api_key: str = ""
+    # Gmail SMTP
     gmail_address: str = ""
     gmail_app_password: str = ""
     sender_name: str = ""
@@ -95,18 +94,10 @@ class Settings:
         return bool(key) and "your_free_gemini_api_key" not in key.lower()
 
     @property
-    def has_brevo_key(self) -> bool:
-        return bool(self.brevo_api_key.strip() and self.gmail_address.strip())
-
-    @property
     def has_gmail_credentials(self) -> bool:
         addr = self.gmail_address.strip()
         pwd = self.gmail_app_password.strip()
         return bool(addr) and bool(pwd) and "xxxx" not in pwd.lower()
-
-    @property
-    def can_send_email(self) -> bool:
-        return self.has_brevo_key or self.has_gmail_credentials
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -125,7 +116,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_extraction_model=os.getenv("GEMINI_EXTRACTION_MODEL", "gemini-3.5-flash-lite").strip(),
         gemini_drafting_model=os.getenv("GEMINI_DRAFTING_MODEL", "gemini-3.5-flash-lite").strip(),
-        brevo_api_key=os.getenv("BREVO_API_KEY", "").strip(),
         gmail_address=os.getenv("GMAIL_ADDRESS", "").strip(),
         gmail_app_password=os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "").strip(),
         sender_name=os.getenv("SENDER_NAME", "").strip(),
