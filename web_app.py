@@ -1,13 +1,13 @@
 """Web-based AI Job Application Agent (OutreachOS — Chrome UI for Laptop, Samsung Termux & Render).
 
-Production-hardened features:
-- Official Google OAuth 2.0 ('Continue with Google') + Gmail REST API over HTTPS Port 443:
-  users NEVER enter passwords into OutreachOS, zero SMTP port blocks on Render Free Tier,
-  and Send-Only scope (`gmail.send`) keeps verification $0 forever (no CASA audit).
-- Optional Direct SMTP fallback strictly for Local PC / Samsung Termux users.
-- Zero-leak /health endpoint + 4h TTL session sweeper (512 MB RAM safe) + /privacy & /terms pages.
-- Per-browser HttpOnly (+ Secure on HTTPS) session isolation with RAM-only tokens & security headers.
-- Non-blocking background send worker with live progress polling (/api/jobs/send-status) and instant Stop.
+Zero-password, zero-console architecture:
+- Users simply paste their own FREE API keys (never their Google password!):
+  1. Optional Free Gemini API Key (aistudio.google.com/apikey) -> live Gemini model dropdown + AI Copilot + Vision.
+  2. Free Brevo Email API Key (app.brevo.com, 300/day $0, no card) -> sends over HTTPS Port 443 with unaltered CV PDF
+     (100% immune to Render Free Tier SMTP port blocks).
+  3. Optional Local PC/Termux Direct SMTP fallback tucked neatly out of sight for offline local runs.
+- Zero-leak /health endpoint + 4h TTL session sweeper + per-browser RAM-only HttpOnly sessions.
+- Non-blocking background send worker with live progress polling (/api/jobs/send-status) and Stop button.
 """
 
 from __future__ import annotations
@@ -30,22 +30,17 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Cookie, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from chat_engine import AgentChatEngine
+from src.brevo_mailer import send_via_brevo_api
 from src.config import PROJECT_ROOT, Settings, load_settings
 from src.cv_parser import parse_cv
 from src.drafter import OutreachDrafter
 from src.email_verifier import normalize_email, resolve_mx
 from src.exporter import export_docx, export_excel, export_pdf
 from src.gmail_audit import audit_gmail_inbox
-from src.google_oauth import (
-    build_google_auth_url,
-    exchange_code_for_tokens,
-    refresh_access_token,
-    send_via_gmail_api,
-)
 from src.mailer import SafeGmailMailer, build_email_message
 from src.models import OpportunityRecord
 from src.storage import ApplicationStore, make_dedupe_key
@@ -65,27 +60,6 @@ DEFAULT_GEMINI_MODELS = [
     {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (Stable Fallback)"},
     {"id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash-Lite (Lightweight Fallback)"},
 ]
-
-
-def _google_client_id() -> str:
-    return os.getenv("GOOGLE_CLIENT_ID", "").strip()
-
-
-def _google_client_secret() -> str:
-    return os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
-
-
-def _google_oauth_configured() -> bool:
-    return bool(_google_client_id() and _google_client_secret())
-
-
-def _build_redirect_uri(request: Request) -> str:
-    base = os.getenv("APP_BASE_URL", "").strip().rstrip("/")
-    if base:
-        return f"{base}/auth/google/callback"
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    return f"{proto}://{host}/auth/google/callback"
 
 
 @dataclass
@@ -126,8 +100,6 @@ class UserSession:
     chat_history: list[dict[str, str]] = field(default_factory=list)
     cv_summary: dict[str, Any] = field(default_factory=dict)
     send_state: SendJobState = field(default_factory=SendJobState)
-    google_oauth: dict[str, Any] = field(default_factory=dict)
-    oauth_state: str = ""
 
 
 _SESSIONS: dict[str, UserSession] = {}
@@ -202,6 +174,7 @@ def _create_session(sid: str) -> UserSession:
         gemini_api_key="",
         gemini_extraction_model="gemini-3.5-flash-lite",
         gemini_drafting_model="gemini-3.5-flash-lite",
+        brevo_api_key="",
         gmail_address="",
         gmail_app_password="",
         sender_name="",
@@ -245,37 +218,7 @@ def _get_session(request: Request, response: Response, session_id: str | None) -
         return sess
 
 
-def _is_google_connected(sess: UserSession) -> bool:
-    return bool(sess.google_oauth.get("access_token"))
-
-
-def _can_send_email(sess: UserSession) -> bool:
-    return _is_google_connected(sess) or sess.settings.has_gmail_credentials
-
-
-def _get_valid_google_token(sess: UserSession) -> str:
-    oa = sess.google_oauth
-    token = str(oa.get("access_token") or "")
-    if not token:
-        raise RuntimeError("Google account is not connected. Click 'Continue with Google' first.")
-    expires_at = float(oa.get("expires_at") or 0)
-    if time.time() >= expires_at and oa.get("refresh_token") and _google_oauth_configured():
-        new_tok, new_exp = refresh_access_token(
-            refresh_token=str(oa["refresh_token"]),
-            client_id=_google_client_id(),
-            client_secret=_google_client_secret(),
-        )
-        oa["access_token"] = new_tok
-        oa["expires_at"] = new_exp
-        return new_tok
-    return token
-
-
-def _sender_email_for_session(sess: UserSession) -> str:
-    return str(sess.google_oauth.get("email") or sess.settings.gmail_address or "").strip()
-
-
-app = FastAPI(title="OutreachOS — AI Job Application Agent", version="2.0.0")
+app = FastAPI(title="OutreachOS — AI Job Application Agent", version="2.1.0")
 
 
 @app.middleware("http")
@@ -283,8 +226,8 @@ async def security_headers_middleware(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
-    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    if request.url.path.startswith("/api/") or request.url.path.startswith("/auth/"):
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -292,6 +235,7 @@ async def security_headers_middleware(request: Request, call_next):
 class SetupPayload(BaseModel):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    brevo_api_key: str = ""
     gmail_address: str = ""
     gmail_app_password: str = ""
     sender_name: str = ""
@@ -326,11 +270,7 @@ class SampleTestPayload(BaseModel):
 @app.get("/health")
 def health() -> dict[str, Any]:
     """Zero-allocation health probe for Render (never creates a session folder)."""
-    return {
-        "status": "ok",
-        "active_sessions": len(_SESSIONS),
-        "google_oauth_ready": _google_oauth_configured(),
-    }
+    return {"status": "ok", "active_sessions": len(_SESSIONS)}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -350,108 +290,14 @@ def privacy_page() -> str:
 <title>Privacy Policy — OutreachOS</title>
 <style>body{margin:0;background:#09090b;color:#e4e4e7;font-family:Inter,-apple-system,sans-serif;line-height:1.65;padding:32px 18px}
 .wrap{max-width:740px;margin:0 auto;background:#131316;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:28px}
-h1,h2{color:#fff;letter-spacing:-.02em}a{color:#c4b5fd}code{background:#09090b;padding:2px 6px;border-radius:5px;color:#6ee7b7}</style></head>
-<body><div class="wrap"><p><a href="/">&larr; Back to OutreachOS</a></p><h1>Privacy Policy</h1>
-<p><strong>Effective Date:</strong> December 2026 &middot; <strong>App:</strong> OutreachOS (Open-Source AI Job Application Agent)</p>
-<h2>1. What Google Data We Access</h2>
-<p>When you click <strong>Continue with Google</strong>, OutreachOS requests only:</p>
-<ul><li>Basic profile (<code>openid email profile</code>) to display your name and Gmail sender address.</li>
-<li>Send-Only Gmail permission (<code>https://www.googleapis.com/auth/gmail.send</code>) to send job application emails that <strong>you explicitly approve and trigger</strong>.</li></ul>
-<p>OutreachOS <strong>never</strong> requests read access to your Gmail inbox, never sees your Google password, and never sends emails automatically without your click.</p>
-<h2>2. Ephemeral RAM-Only Storage</h2>
-<p>Your Google OAuth token, optional Gemini API key, and uploaded CV PDF live strictly inside your isolated browser session and are automatically wiped when you click <strong>Sign Out / Clear Session</strong> or after 4 hours of inactivity. We do not sell, share, or train AI models on your data.</p>
-<h2>3. Instant Revocation</h2>
-<p>You can revoke OutreachOS access anytime inside the app (<strong>Sign Out</strong>) or directly at <a href="https://myaccount.google.com/permissions" target="_blank">myaccount.google.com/permissions</a>.</p>
-<h2>4. Google API Services User Data Policy</h2>
-<p>OutreachOS's use and transfer to any other app of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-</div></body></html>"""
-
-
-@app.get("/terms", response_class=HTMLResponse)
-def terms_page() -> str:
-    return """<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Terms of Service — OutreachOS</title>
-<style>body{margin:0;background:#09090b;color:#e4e4e7;font-family:Inter,-apple-system,sans-serif;line-height:1.65;padding:32px 18px}
-.wrap{max-width:740px;margin:0 auto;background:#131316;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:28px}
 h1,h2{color:#fff;letter-spacing:-.02em}a{color:#c4b5fd}</style></head>
-<body><div class="wrap"><p><a href="/">&larr; Back to OutreachOS</a></p><h1>Terms of Service</h1>
-<p>OutreachOS is an open-source, user-directed job application drafting and sending tool provided "as-is" under the MIT License.</p>
-<h2>Responsible Outreach</h2>
-<ul><li>You are solely responsible for reviewing every drafted email and verifying every recipient address before turning Dry-Run OFF.</li>
-<li>Do not use OutreachOS for unsolicited spam or bulk marketing; respect Gmail's daily sending limits (safe cap: 20&ndash;40 job applications/day).</li>
-<li>Your CV PDF is attached completely unaltered without fabrication.</li></ul>
+<body><div class="wrap"><p><a href="/">&larr; Back to OutreachOS</a></p><h1>Privacy Policy</h1>
+<p><strong>OutreachOS</strong> is a zero-password, bring-your-own-API-key tool. You never enter your Google account password here.</p>
+<ul><li>Your API keys (free Gemini API Key &amp; free Brevo Email API Key) and uploaded CV PDF live strictly inside your isolated browser session in temporary memory.</li>
+<li>Everything is permanently wiped when you click <strong>Clear Session &amp; Keys</strong> or automatically after 4 hours of inactivity.</li>
+<li>No API keys, CVs, or emails are ever stored in a shared database, logged, or shared with anyone.</li></ul>
 </div></body></html>"""
 
-
-# ---------------- OFFICIAL GOOGLE OAUTH 2.0 ROUTES ----------------
-
-@app.get("/auth/google/login")
-def google_login(request: Request, job_agent_sid: str | None = Cookie(default=None)):
-    if not _google_oauth_configured():
-        return RedirectResponse(url="/?oauth_setup=1", status_code=302)
-
-    state = secrets.token_urlsafe(24)
-    redirect_uri = _build_redirect_uri(request)
-    auth_url = build_google_auth_url(
-        client_id=_google_client_id(),
-        redirect_uri=redirect_uri,
-        state=state,
-    )
-    resp = RedirectResponse(url=auth_url, status_code=302)
-    sess = _get_session(request, resp, job_agent_sid)
-    sess.oauth_state = state
-    return resp
-
-
-@app.get("/auth/google/callback")
-def google_callback(
-    request: Request,
-    code: str = "",
-    state: str = "",
-    error: str = "",
-    job_agent_sid: str | None = Cookie(default=None),
-):
-    if error:
-        return RedirectResponse(url=f"/?oauth_error={error}", status_code=302)
-    if not _google_oauth_configured():
-        return RedirectResponse(url="/?oauth_setup=1", status_code=302)
-
-    resp = RedirectResponse(url="/?connected=1", status_code=302)
-    sess = _get_session(request, resp, job_agent_sid)
-
-    if not code or not state or not sess.oauth_state or not secrets.compare_digest(state, sess.oauth_state):
-        return RedirectResponse(url="/?oauth_error=state_mismatch", status_code=302)
-    sess.oauth_state = ""
-
-    try:
-        tokens = exchange_code_for_tokens(
-            code=code,
-            client_id=_google_client_id(),
-            client_secret=_google_client_secret(),
-            redirect_uri=_build_redirect_uri(request),
-        )
-    except Exception:
-        return RedirectResponse(url="/?oauth_error=token_exchange_failed", status_code=302)
-
-    sess.google_oauth = tokens
-    if tokens.get("email"):
-        sess.settings.gmail_address = str(tokens["email"])
-    if tokens.get("name") and not sess.settings.sender_name:
-        sess.settings.sender_name = str(tokens["name"])
-    return resp
-
-
-@app.post("/auth/logout")
-def google_logout(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
-    sess = _get_session(request, response, job_agent_sid)
-    sess.google_oauth = {}
-    sess.oauth_state = ""
-    if not sess.settings.has_gmail_credentials:
-        sess.settings.gmail_address = ""
-    return {"ok": True}
-
-
-# ---------------- MODELS & STATE ----------------
 
 @app.get("/api/models")
 def list_available_models(
@@ -459,7 +305,7 @@ def list_available_models(
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Return available Gemini models — queries Google AI Studio live if user saved an API key."""
+    """Return available Gemini models — queries Google AI Studio live when user pastes their API key."""
     sess = _get_session(request, response, job_agent_sid)
     models = list(DEFAULT_GEMINI_MODELS)
     live_fetched = False
@@ -505,16 +351,12 @@ def get_state(request: Request, response: Response, job_agent_sid: str | None = 
     rows = store.list_opportunities()
     return {
         "local_mode": LOCAL_MODE,
-        "google_oauth_configured": _google_oauth_configured(),
-        "google_connected": _is_google_connected(sess),
-        "google_email": sess.google_oauth.get("email", ""),
-        "google_name": sess.google_oauth.get("name", ""),
-        "google_picture": sess.google_oauth.get("picture", ""),
         "has_gemini_key": sess.settings.has_gemini_key,
         "gemini_model": sess.settings.gemini_drafting_model,
-        "has_gmail": _can_send_email(sess),
+        "has_brevo_key": sess.settings.has_brevo_key,
+        "has_gmail": sess.settings.can_send_email,
         "has_gmail_smtp": sess.settings.has_gmail_credentials,
-        "gmail_address": _sender_email_for_session(sess),
+        "gmail_address": sess.settings.gmail_address,
         "sender_name": sess.settings.sender_name,
         "dry_run": sess.settings.dry_run,
         "daily_send_limit": sess.settings.daily_send_limit,
@@ -542,6 +384,8 @@ def save_setup(
     if payload.gemini_model.strip():
         st.gemini_drafting_model = payload.gemini_model.strip()
         st.gemini_extraction_model = payload.gemini_model.strip()
+    if payload.brevo_api_key.strip():
+        st.brevo_api_key = payload.brevo_api_key.strip()
     if payload.gmail_address.strip():
         st.gmail_address = payload.gmail_address.strip()
     if payload.gmail_app_password.strip():
@@ -557,8 +401,6 @@ def save_setup(
         "gemini_model": st.gemini_drafting_model,
     }
 
-
-# ---------------- EMAIL TRANSMIT HELPERS ----------------
 
 def _send_batch_over_single_smtp(settings: Settings, messages: list[EmailMessage]) -> int:
     """Local-only fallback: reuse ONE SMTP_SSL/STARTTLS connection for fast sample testing."""
@@ -588,35 +430,9 @@ def _format_send_error(exc: Exception) -> str:
     if "101" in msg or "unreachable" in msg.lower() or "timed out" in msg.lower():
         return (
             "Cloud Free Tier blocks direct SMTP ports (465/587). "
-            "Click 'Continue with Google' in Step 1 instead — it sends over HTTPS Port 443 with zero passwords!"
+            "Paste a free Brevo Email API Key (300/day, $0, zero Google passwords) in Step 2 — it sends over HTTPS Port 443!"
         )
     return msg[:220]
-
-
-def _build_message_or_plain(
-    *,
-    sender_name: str,
-    sender_email: str,
-    recipient_email: str,
-    subject: str,
-    body: str,
-    cv_path: Path | None,
-) -> EmailMessage:
-    if cv_path and cv_path.exists():
-        return build_email_message(
-            sender_name=sender_name,
-            sender_email=sender_email,
-            recipient_email=recipient_email,
-            subject=subject,
-            body=body,
-            cv_path=cv_path,
-        )
-    msg = EmailMessage()
-    msg["From"] = f"{sender_name} <{sender_email}>" if sender_email else sender_name
-    msg["To"] = recipient_email
-    msg["Subject"] = subject
-    msg.set_content(body, subtype="plain", charset="utf-8")
-    return msg
 
 
 @app.post("/api/test-send")
@@ -626,13 +442,13 @@ def send_sample_test_emails(
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send via Google OAuth (HTTPS 443) or Local SMTP."""
+    """Draft CV-grounded sample emails for the user's Job Title/Topic, attach unaltered CV PDF, and send via Brevo HTTPS API or Local SMTP."""
     sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
-    if not _can_send_email(sess):
+    if not st.can_send_email:
         raise HTTPException(
             status_code=400,
-            detail="Click 'Continue with Google' in Step 1 first (zero passwords — takes 2 seconds).",
+            detail="Paste your Sender Email + free Brevo Email API Key in Step 2 first (300/day, $0, zero Google passwords).",
         )
 
     target = normalize_email(payload.test_email)
@@ -644,13 +460,7 @@ def send_sample_test_emails(
     base_org = payload.sample_company.strip()
     has_cv = st.cv_path.exists()
     cv_profile = parse_cv(st.cv_path, st.cv_cache_path) if has_cv else None
-    sender_email = _sender_email_for_session(sess)
-    sender_name = (
-        st.sender_name
-        or (cv_profile.full_name if cv_profile else "")
-        or str(sess.google_oauth.get("name") or "")
-        or "Candidate"
-    )
+    sender_name = st.sender_name or (cv_profile.full_name if cv_profile else "") or "Candidate"
 
     sample_orgs = [
         "Apex Genomics Labs",
@@ -693,7 +503,7 @@ def send_sample_test_emails(
             f"Dear Hiring Team,\n\n"
             f"I am writing to apply for the {topic} position at {org}. "
             f"This sample test email verifies your automated outreach formatting and delivery.\n\n"
-            f"Tip: Upload your CV PDF in Step 2 so your unaltered resume is parsed and attached automatically.\n\n"
+            f"Tip: Upload your CV PDF in Step 1 so your unaltered resume is parsed and attached automatically.\n\n"
             f"Best regards,\n{sender_name}"
         )
         return idx, subj, body
@@ -701,35 +511,49 @@ def send_sample_test_emails(
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, count)) as ex:
         drafted_list = sorted(ex.map(_draft_one, range(count)), key=lambda x: x[0])
 
-    messages = [
-        _build_message_or_plain(
-            sender_name=sender_name,
-            sender_email=sender_email,
-            recipient_email=target,
-            subject=subj,
-            body=body,
-            cv_path=st.cv_path if has_cv else None,
-        )
-        for _, subj, body in drafted_list
-    ]
     details = [
         {"index": idx + 1, "subject": subj, "body": body, "cv_attached": has_cv}
         for idx, subj, body in drafted_list
     ]
 
-    if _is_google_connected(sess):
+    if st.has_brevo_key:
         sent_cnt = 0
         try:
-            token = _get_valid_google_token(sess)
-            for idx, msg in enumerate(messages):
-                send_via_gmail_api(access_token=token, msg=msg)
+            for idx, subj, body in drafted_list:
+                send_via_brevo_api(
+                    api_key=st.brevo_api_key,
+                    sender_email=st.gmail_address,
+                    sender_name=sender_name,
+                    recipient_email=target,
+                    subject=subj,
+                    body=body,
+                    cv_path=st.cv_path if has_cv else None,
+                )
                 sent_cnt += 1
                 if idx < count - 1:
                     time.sleep(0.8)
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"Gmail API send failed: {str(exc)[:220]}")
-        transport = "google_oauth"
+            raise HTTPException(status_code=500, detail=f"Email API send failed: {str(exc)[:220]}")
+        transport = "brevo_api"
     else:
+        messages: list[EmailMessage] = []
+        for _, subj, body in drafted_list:
+            if has_cv:
+                msg = build_email_message(
+                    sender_name=sender_name,
+                    sender_email=st.gmail_address,
+                    recipient_email=target,
+                    subject=subj,
+                    body=body,
+                    cv_path=st.cv_path,
+                )
+            else:
+                msg = EmailMessage()
+                msg["From"] = f"{sender_name} <{st.gmail_address}>"
+                msg["To"] = target
+                msg["Subject"] = subj
+                msg.set_content(body, subtype="plain", charset="utf-8")
+            messages.append(msg)
         try:
             sent_cnt = _send_batch_over_single_smtp(st, messages)
         except Exception as exc:
@@ -942,7 +766,6 @@ def _background_send_worker(sess: UserSession, ticked_ids: list[int]) -> None:
     try:
         cv_profile = parse_cv(st.cv_path, st.cv_cache_path)
         drafter = OutreachDrafter(st, cv_profile)
-        sender_email = _sender_email_for_session(sess)
         sender_name = st.sender_name or cv_profile.full_name
 
         sent_today = store.count_sent_today()
@@ -988,18 +811,25 @@ def _background_send_worker(sess: UserSession, ticked_ids: list[int]) -> None:
 
             try:
                 state.current_note = f"Sending {idx + 1}/{len(work_ids)} to {opp.organization} ({opp.contact_email})..."
-                msg = build_email_message(
-                    sender_name=sender_name,
-                    sender_email=sender_email,
-                    recipient_email=opp.contact_email,
-                    subject=opp.email_subject,
-                    body=opp.email_body,
-                    cv_path=st.cv_path,
-                )
-                if _is_google_connected(sess):
-                    token = _get_valid_google_token(sess)
-                    send_via_gmail_api(access_token=token, msg=msg)
+                if st.has_brevo_key:
+                    send_via_brevo_api(
+                        api_key=st.brevo_api_key,
+                        sender_email=st.gmail_address,
+                        sender_name=sender_name,
+                        recipient_email=opp.contact_email,
+                        subject=opp.email_subject,
+                        body=opp.email_body,
+                        cv_path=st.cv_path,
+                    )
                 else:
+                    msg = build_email_message(
+                        sender_name=sender_name,
+                        sender_email=st.gmail_address,
+                        recipient_email=opp.contact_email,
+                        subject=opp.email_subject,
+                        body=opp.email_body,
+                        cv_path=st.cv_path,
+                    )
                     mailer._smtp_transmit(msg)
                 store.mark_sent(opp.id)
                 state.sent += 1
@@ -1041,10 +871,10 @@ def send_jobs(
         raise HTTPException(status_code=409, detail="A send batch is already running — watch live progress or click Stop.")
     if not sess.settings.cv_path.exists():
         raise HTTPException(status_code=400, detail="Upload your CV PDF in the Setup tab first.")
-    if not sess.settings.dry_run and not _can_send_email(sess):
+    if not sess.settings.dry_run and not sess.settings.can_send_email:
         raise HTTPException(
             status_code=400,
-            detail="Click 'Continue with Google' in Setup before live sending.",
+            detail="Paste your Sender Email + free Brevo Email API Key in Step 2 before live sending.",
         )
 
     ticked = [int(i) for i in dict.fromkeys(payload.ids)][: sess.settings.daily_send_limit]
@@ -1084,24 +914,24 @@ def send_stop(request: Request, response: Response, job_agent_sid: str | None = 
 def gmail_audit(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
     sess = _get_session(request, response, job_agent_sid)
     store = ApplicationStore(sess.settings.db_path)
-    if _is_google_connected(sess) and not sess.settings.has_gmail_credentials:
+    if sess.settings.has_brevo_key and not sess.settings.has_gmail_credentials:
         sent_cnt = len(store.list_opportunities(statuses=["sent"]))
         return {
-            "mode": "send_only_privacy",
+            "mode": "api_key_privacy",
             "total_sent_tracked": sent_cnt,
             "delivered_cleanly": sent_cnt,
             "bounce_count": 0,
             "bounces": [],
             "replies": [],
             "note": (
-                "Privacy-First Send-Only Mode: Your Google Sign-In intentionally grants ONLY send permission "
-                "(gmail.send) so OutreachOS can NEVER read your private inbox. Check Gmail directly for HR replies or bounces."
+                "Zero-Password Privacy Mode: Because you never entered a Gmail password, OutreachOS cannot read your inbox. "
+                "Check your Brevo Dashboard -> Transactional Logs for real-time delivery/opens, and your Gmail Inbox for HR replies!"
             ),
         }
     if not sess.settings.has_gmail_credentials:
         raise HTTPException(
             status_code=400,
-            detail="Inbox IMAP audit is available in Local PC / Termux mode with a Gmail App Password. In Web Mode, check Gmail directly (Send-Only privacy).",
+            detail="Inbox IMAP scan is only for Local PC/Termux mode. On Web Mode, check Brevo Logs & your Gmail Inbox directly.",
         )
     try:
         return audit_gmail_inbox(

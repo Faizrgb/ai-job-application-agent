@@ -172,95 +172,48 @@ def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
     assert r_chat.status_code == 200
     assert "Zero-API-Key Mode" in r_chat.json()["reply"]
 
-    # Dedicated /guide, /privacy & /terms pages
+    # Dedicated /guide & /privacy pages (zero Google Cloud Console clutter)
     r_guide = client.get("/guide")
     assert r_guide.status_code == 200
-    assert "Continue with Google" in r_guide.text
+    assert "Brevo" in r_guide.text and "aistudio.google.com" in r_guide.text
     assert client.get("/privacy").status_code == 200
-    assert client.get("/terms").status_code == 200
 
-    # Curated Gemini model dropdown endpoint
+    # Curated Gemini model dropdown endpoint (live AI Studio fetch stays active!)
     r_models = client.get("/api/models")
     assert r_models.status_code == 200
     model_ids = [m["id"] for m in r_models.json()["models"]]
     assert "gemini-3.5-flash-lite" in model_ids
 
-    # Official Google OAuth login (unconfigured -> clean setup redirect)
-    r_no_oauth = client.get("/auth/google/login", follow_redirects=False)
-    assert r_no_oauth.status_code == 302
-    assert "oauth_setup=1" in r_no_oauth.headers["location"]
+    # Paste free Brevo Email API Key (zero Google password!) -> Sample test send over HTTPS 443
+    r_brevo_setup = client.post(
+        "/api/setup",
+        json={"gmail_address": "aarav@gmail.com", "brevo_api_key": "xkeysib-demo-key", "daily_send_limit": 40},
+    )
+    assert r_brevo_setup.status_code == 200
+    assert r_brevo_setup.json()["daily_send_limit"] == 40
+    assert client.post("/api/setup", json={"daily_send_limit": 99}).json()["daily_send_limit"] == 40
+    assert client.get("/api/state").json()["has_brevo_key"] is True
 
-    # Official Google OAuth full flow -> Gmail REST API send over HTTPS 443 -> Send-Only privacy audit -> Logout
-    from urllib.parse import parse_qs, urlparse
-
-    with patch.dict("os.environ", {"GOOGLE_CLIENT_ID": "demo-cid", "GOOGLE_CLIENT_SECRET": "demo-secret"}):
-        r_login = client.get("/auth/google/login", follow_redirects=False)
-        assert r_login.status_code == 302
-        auth_loc = r_login.headers["location"]
-        assert "accounts.google.com/o/oauth2/v2/auth" in auth_loc
-        oauth_state = parse_qs(urlparse(auth_loc).query)["state"][0]
-
-        fake_tokens = {
-            "access_token": "ya29.fake-access",
-            "refresh_token": "1//fake-refresh",
-            "expires_at": 9999999999.0,
-            "email": "aarav@gmail.com",
-            "name": "Aarav Sharma",
-            "picture": "https://example.com/p.png",
-        }
-        with patch("web_app.exchange_code_for_tokens", return_value=fake_tokens):
-            r_cb = client.get(f"/auth/google/callback?code=abc123&state={oauth_state}", follow_redirects=False)
-            assert r_cb.status_code == 302
-            assert "connected=1" in r_cb.headers["location"]
-
-        st_oauth = client.get("/api/state").json()
-        assert st_oauth["google_connected"] is True
-        assert st_oauth["google_email"] == "aarav@gmail.com"
-
-        # Send 3 CV-tailored sample test emails via Gmail REST API (HTTPS 443)
-        with patch("web_app.send_via_gmail_api", return_value={"id": "msg_1"}) as mock_gmail_api, patch("web_app.time.sleep"):
-            r_oauth_test = client.post(
-                "/api/test-send",
-                json={"test_email": "tester@example.com", "topic": "Clinical Genomics Analyst", "count": 3},
-            )
-            assert r_oauth_test.status_code == 200
-            res_json = r_oauth_test.json()
-            assert res_json["transport"] == "google_oauth"
-            assert res_json["sent"] == 3
-            assert res_json["topic"] == "Clinical Genomics Analyst"
-            assert res_json["cv_attached"] is True
-            assert "Clinical Genomics Analyst" in res_json["details"][0]["subject"]
-            assert "Aarav Sharma" in res_json["details"][0]["body"]
-            assert mock_gmail_api.call_count == 3
-            # Verify unaltered PDF bytes inside raw EmailMessage sent to Gmail API
-            sent_msg = mock_gmail_api.call_args.kwargs["msg"]
-            atts = list(sent_msg.iter_attachments())
-            assert len(atts) == 1 and atts[0].get_payload(decode=True) == cv_path.read_bytes()
-
-        # Audit respects Privacy-First Send-Only scope
-        r_audit = client.post("/api/gmail-audit")
-        assert r_audit.status_code == 200
-        assert r_audit.json()["mode"] == "send_only_privacy"
-
-        # Logout clears Google OAuth tokens cleanly
-        assert client.post("/auth/logout").status_code == 200
-        assert client.get("/api/state").json()["google_connected"] is False
-
-    # Daily send cap allows up to 40 (clamps >40 safely to 40) + Local SMTP fallback still works
-    r_cap = client.post("/api/setup", json={"daily_send_limit": 40, "gmail_address": "u@gmail.com", "gmail_app_password": "abcd efgh ijkl mnop"})
-    assert r_cap.status_code == 200
-    assert r_cap.json()["daily_send_limit"] == 40
-    r_cap_hi = client.post("/api/setup", json={"daily_send_limit": 99})
-    assert r_cap_hi.json()["daily_send_limit"] == 40
-
-    with patch("web_app._send_batch_over_single_smtp", return_value=2) as mock_batch:
-        r_smtp_test = client.post(
+    with patch("web_app.send_via_brevo_api", return_value={"messageId": "<123>"}) as mock_brevo, patch("web_app.time.sleep"):
+        r_brevo_test = client.post(
             "/api/test-send",
-            json={"test_email": "tester@example.com", "topic": "Backend Engineer", "count": 2},
+            json={"test_email": "tester@example.com", "topic": "Clinical Genomics Analyst", "count": 3},
         )
-        assert r_smtp_test.status_code == 200
-        assert r_smtp_test.json()["transport"] == "direct_smtp"
-        assert mock_batch.call_count == 1
+        assert r_brevo_test.status_code == 200
+        res_json = r_brevo_test.json()
+        assert res_json["transport"] == "brevo_api"
+        assert res_json["sent"] == 3
+        assert res_json["topic"] == "Clinical Genomics Analyst"
+        assert res_json["cv_attached"] is True
+        assert "Clinical Genomics Analyst" in res_json["details"][0]["subject"]
+        assert "Aarav Sharma" in res_json["details"][0]["body"]
+        assert mock_brevo.call_count == 3
+        assert mock_brevo.call_args.kwargs["cv_path"] is not None
+
+    # Audit respects Zero-Password Privacy Mode
+    r_audit = client.post("/api/gmail-audit")
+    assert r_audit.status_code == 200
+    assert r_audit.json()["mode"] == "api_key_privacy"
 
     # Add job (mocked MX) -> Draft -> Dry-Run send -> Export PDF/DOCX/XLSX -> Delete unsent job
     with patch("web_app.resolve_mx", return_value=["mx.example.com"]):

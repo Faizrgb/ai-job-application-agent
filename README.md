@@ -13,17 +13,17 @@
 > **👉 Direct Live Web App (Works on Samsung/iPhone & Laptop Chrome — Zero Download):**  
 > **https://ai-job-application-agent-yzzc.onrender.com**
 
-A **$0-cost, zero-password, approve-before-send** AI Job & Research Application Agent (**OutreachOS**) built by [@Faizrgb](https://github.com/Faizrgb). Anyone can open the live web app in Chrome (Phone or Laptop), click **Continue with Google** (official Google OAuth 2.0 — **never asks for your password** and **cannot read your inbox**), upload their own PDF CV, optionally paste their own free Gemini key, chat in plain English or upload LinkedIn screenshots, verify HR emails via live DNS MX, and send tailored outreach over HTTPS Port 443.
+A **$0-cost, zero-password, copy-paste-API-key** AI Job & Research Application Agent (**OutreachOS**) built by [@Faizrgb](https://github.com/Faizrgb). Users **never log in with their Google password** and never touch Google Cloud Console — just upload your CV PDF, paste your own free **Gemini API Key** (from `aistudio.google.com/apikey` — auto-fetches live models) + free **Brevo Email API Key** (`300 emails/day`, `$0`, no card, HTTPS Port 443), and send tailored outreach with your unaltered CV PDF attached.
 
 ---
 
 ## ✨ Key Features & Safety Guardrails
-- **Official "Continue with Google" (Zero Passwords):** Authenticates directly on `accounts.google.com` using Send-Only Gmail permission (`gmail.send` over HTTPS Port 443 — works 100% on Render Free Tier with zero SMTP port blocks and zero CASA audit cost).
-- **100% Multi-User Isolated & Ephemeral:** Every browser gets an isolated `HttpOnly` session with RAM-only tokens (auto-wiped on Sign Out or after 4 hours) — zero cross-user leakage and zero secrets in Git.
+- **Zero Passwords & Zero Cloud Console:** Simply log into Google AI Studio / Brevo separately, copy your free API keys, and paste them into OutreachOS. Sends over HTTPS Port `443` (works 100% on Render Free with zero SMTP port blocks).
+- **100% Multi-User Isolated & Ephemeral:** Every browser gets an isolated `HttpOnly` session with RAM-only keys (auto-wiped on Clear Session or after 4 hours) — zero cross-user leakage and zero secrets in Git.
 - **Plain-English AI Chat + LinkedIn Screenshot Reader:** Chat naturally or upload a LinkedIn job screenshot from your phone gallery; Gemini extracts company, role, salary, and literal email/form link, checks DNS MX records (`8.8.8.8` / `1.1.1.1`), and adds verified openings to your shortlist.
-- **Zero-API-Key Mode Included:** Works at `$0` even without a Gemini API key (clean CV-based templates + DNS MX verification + Gmail sending + Sample Delivery Test + PDF/Word/Excel downloads).
+- **Zero-API-Key Mode Included:** Works at `$0` even without a Gemini API key (clean CV-based templates + DNS MX verification + Sample Delivery Test + PDF/Word/Excel downloads).
 - **Zero Hallucination & Unaltered CV:** Never invents emails; attaches your raw PDF CV bytes completely unchanged.
-- **Gmail Account Protection:** Defaults to `DRY_RUN=True`, configurable daily cap (`1–40/day`, default `20/day`), randomized human-like delays, non-blocking background send with live Stop button, and permanent deduplication.
+- **Account Safety:** Defaults to `DRY_RUN=True`, configurable daily cap (`1–40/day`, default `20/day`), randomized human-like delays, non-blocking background send with live Stop button, and permanent deduplication.
 - **1-Click Downloadable Reports:** Export your tracked jobs anytime as **PDF (`.pdf`)**, **Word (`.docx`)**, or **Excel (`.xlsx`)**.
 
 ---

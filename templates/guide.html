@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Setup Guide — OutreachOS</title>
+<title>API Key Guide — OutreachOS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
 <style>
   :root {
     --bg: #09090b; --card: #131316; --border: rgba(255,255,255,0.08); --text: #fafafa;
-    --sec: #a1a1aa; --dim: #71717a; --emerald: #10b981; --violet: #c4b5fd;
+    --sec: #a1a1aa; --emerald: #10b981; --violet: #c4b5fd;
   }
   * { box-sizing: border-box; }
   body {
@@ -22,7 +22,7 @@
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
     background: radial-gradient(60% 35% at 50% -10%, rgba(16,185,129,0.11), transparent 70%);
   }
-  .wrap { position: relative; z-index: 1; max-width: 780px; margin: 0 auto; padding: 28px 18px 80px; }
+  .wrap { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
   .back {
     display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
@@ -49,16 +49,6 @@
   code {
     font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #09090b;
     border: 1px solid var(--border); color: #6ee7b7; padding: 2px 6px; border-radius: 5px;
-    word-break: break-all;
-  }
-  .copy-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    background: #09090b; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
-    padding: 10px 12px; margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6ee7b7;
-  }
-  .copy-btn {
-    background: #fafafa; color: #09090b; border: none; border-radius: 7px;
-    padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
   }
   a.ext { color: var(--violet); font-weight: 500; text-decoration: none; border-bottom: 1px dashed rgba(196,181,253,0.4); }
   a.ext:hover { color: #fff; border-bottom-color: #fff; }
@@ -69,65 +59,52 @@
 <div class="wrap">
   <div class="top">
     <div>
-      <h1>Setup Guide &mdash; OutreachOS</h1>
-      <div class="sub">Zero-password Official Google OAuth ($0, works on Render Free over HTTPS Port 443)</div>
+      <h1>60-Second Free API Key Guide</h1>
+      <div class="sub">Zero Google passwords, zero Google Cloud Console &mdash; just copy &amp; paste two free keys.</div>
     </div>
     <a class="back" href="/">&larr; Back to App</a>
   </div>
 
-  <!-- FOR APP OWNER (1-TIME 2-MIN SETUP) -->
-  <div class="card" style="border-color:rgba(16,185,129,0.32);">
-    <h2>1. App Owner Setup (One-Time, 2 Min, $0) &mdash; Enable "Continue with Google" <span class="badge">RECOMMENDED</span></h2>
+  <!-- 1. FREE GEMINI KEY -->
+  <div class="card">
+    <h2>1. Free Gemini API Key (Google AI Studio &mdash; $0 Forever) <span class="badge">LIVE MODEL FETCH</span></h2>
     <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
-      Once you add two free Google OAuth keys in Render, <strong>no user ever has to type a password or create an App Password</strong> &mdash; everyone just clicks <strong>Continue with Google</strong> and sends emails over HTTPS Port 443 (100% immune to Render's SMTP port block!).
+      Log in separately on Google AI Studio (not inside OutreachOS), copy your free key, and paste it into Step 2:
     </p>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://console.cloud.google.com/" target="_blank">console.cloud.google.com</a> (no credit card needed) &rarr; click <strong>New Project</strong> (e.g. <code>OutreachOS</code>).</div></div>
-      <div class="step"><span class="step-num">2</span><div>Go to <strong>APIs &amp; Services &rarr; Library</strong> &rarr; search <strong>Gmail API</strong> &rarr; click <strong>Enable</strong>.</div></div>
-      <div class="step"><span class="step-num">3</span><div>Go to <strong>Google Auth Platform (OAuth consent screen) &rarr; Get Started</strong> &rarr; choose <strong>External</strong> &rarr; under <strong>Audience &rarr; Test users</strong>, add your Gmail (plus up to 100 testers immediately for free; when ready for unlimited public users, click <em>Publish</em> &mdash; <code>gmail.send</code> is a Sensitive scope with <strong>$0 verification fee</strong>).</div></div>
-      <div class="step"><span class="step-num">4</span><div>Go to <strong>Clients &rarr; Create Client &rarr; Web application</strong> &rarr; paste this exact <strong>Authorized redirect URI</strong>:
-        <div class="copy-row">
-          <span id="cbUri"></span>
-          <button class="copy-btn" onclick="copyCb(this)">Copy URI</button>
-        </div>
-      </div></div>
-      <div class="step"><span class="step-num">5</span><div>Copy the <strong>Client ID</strong> and <strong>Client Secret</strong> &rarr; open your Render Dashboard &rarr; <strong>Environment</strong> &rarr; add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> &rarr; click <strong>Save Changes</strong>!</div></div>
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> in another tab and sign into your Google account there.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Click <strong>Create API key</strong> (skip billing / no credit card needed) and copy the key starting with <code>AIza...</code>.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Paste it into <strong>OutreachOS &rarr; Step 2 &rarr; Free Gemini API Key</strong> and click <strong>Save Settings</strong>. OutreachOS automatically pulls live Gemini models into the dropdown!</div></div>
+    </div>
+  </div>
+
+  <!-- 2. FREE BREVO EMAIL API KEY -->
+  <div class="card" style="border-color:rgba(16,185,129,0.32);">
+    <h2>2. Free Email API Key (Brevo &mdash; 300 Emails/Day, $0, No Card) <span class="badge">WORKS ON WEB</span></h2>
+    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
+      Never enter your Gmail password! Brevo sends your job applications + unaltered CV PDF over <strong>HTTPS Port 443</strong> (so it works 100% on Render Free with zero SMTP errors), and sets <strong>Reply-To</strong> directly to your Gmail.
+    </p>
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><div>Sign up free (no credit card) at <a class="ext" href="https://app.brevo.com/" target="_blank">app.brevo.com</a> using your Gmail address (e.g. <code>you@gmail.com</code>) and click the verification link in your inbox.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Open <a class="ext" href="https://app.brevo.com/settings/keys/api" target="_blank">SMTP &amp; API &rarr; API Keys</a> &rarr; click <strong>Generate a new API key</strong> &rarr; copy the key starting with <code>xkeysib-...</code>.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Paste your Gmail address + Brevo API Key into <strong>OutreachOS &rarr; Step 2</strong> and click <strong>Save Settings</strong>. Ready to test &amp; send immediately!</div></div>
     </div>
     <div class="callout">
-      <strong>Why users trust this:</strong> Users log in on official <code>accounts.google.com</code>, OutreachOS only asks for <code>gmail.send</code> (cannot read their inbox!), and tokens live strictly in temporary session RAM.
+      <strong>100% Private:</strong> You never give OutreachOS your Google password, and keys vanish automatically when you click <em>Clear Session &amp; Keys</em> or after 4 hours.
     </div>
   </div>
 
-  <!-- FOR OPTIONAL GEMINI KEY -->
-  <div class="card">
-    <h2>2. Optional Free Gemini API Key (For AI Copilot &amp; Screenshot Vision)</h2>
-    <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> &rarr; click <strong>Create API key</strong> ($0 free tier, no card needed).</div></div>
-      <div class="step"><span class="step-num">2</span><div>Paste into <strong>Step 3</strong> of OutreachOS &rarr; click <strong>Save Settings</strong> &rarr; click Refresh next to the Gemini Model dropdown to pull live models.</div></div>
-    </div>
-  </div>
-
-  <!-- FOR LOCAL PC / TERMUX USERS ONLY -->
+  <!-- 3. LOCAL PC / TERMUX OPTIONAL -->
   <div class="card" id="local-smtp">
-    <h2>3. Local PC / Samsung Termux Fallback (16-Char Gmail App Password)</h2>
+    <h2>3. Optional: Local PC / Samsung Termux Direct Gmail SMTP</h2>
     <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
-      Only needed if you run OutreachOS offline on your own laptop or Samsung Termux without setting up Google OAuth:
+      Only if you run OutreachOS locally on your own laptop/Termux instead of the web app:
     </p>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Turn ON 2-Step Verification at <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a>.</div></div>
-      <div class="step"><span class="step-num">2</span><div>Create an App Password named <code>JobAgent</code> at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a>.</div></div>
-      <div class="step"><span class="step-num">3</span><div>Expand <em>"Running locally on PC / Samsung Termux?"</em> under Step 1 and paste your Gmail + 16-character password.</div></div>
+      <div class="step"><span class="step-num">1</span><div>Enable 2-Step Verification at <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a>.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Generate a 16-character App Password at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> and paste it under the collapsed Local SMTP section in Step 2.</div></div>
     </div>
   </div>
 </div>
-<script>
-const uri = location.origin + '/auth/google/callback';
-document.getElementById('cbUri').textContent = uri;
-function copyCb(btn) {
-  navigator.clipboard.writeText(uri).then(() => {
-    btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy URI', 2000);
-  });
-}
-</script>
 </body>
 </html>
