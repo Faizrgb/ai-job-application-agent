@@ -1,28 +1,14 @@
----
-title: AI Job Application Agent
-emoji: 🚀
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 7860
----
-
-# 🚀 AI Job Application Agent (Live Web App + CLI + Antigravity Playbook)
+# 🚀 AI Job Application Agent (Web App + CLI + Antigravity Playbook)
 
 <p align="center">
-  <a href="https://faizrgb-ai-job-application-agent.hf.space" target="_blank">
-    <img src="https://img.shields.io/badge/%F0%9F%9A%80%20LAUNCH%20LIVE%20WEB%20APP-Open%20in%20Chrome%20(No%20Install)-0284c7?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Launch Live AI Job Agent" height="44" />
-  </a>
-  &nbsp;
-  <a href="https://huggingface.co/spaces/faizrgb/ai-job-application-agent" target="_blank">
-    <img src="https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Live%20Space-f59e0b?style=for-the-badge" alt="Hugging Face Space" height="44" />
+  <a href="https://render.com/deploy?repo=https://github.com/Faizrgb/ai-job-application-agent" target="_blank">
+    <img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render (Free)" height="42" />
   </a>
 </p>
 
-> **👉 Direct Full-Screen Web App Link (Works on Phone & Laptop Chrome — Zero Download):**  
-> **https://faizrgb-ai-job-application-agent.hf.space**
+> **Live Web App URL:** *(Deploy in 1 click on Render Free Tier above — zero credit card — and paste your `https://ai-job-application-agent.onrender.com` link here!)*
 
-A **$0-cost, bring-your-own-key, approve-before-send** AI Job & Research Application Agent built by [@Faizrgb](https://github.com/Faizrgb). Anyone can open the live link directly in Chrome, upload their own PDF CV, paste **their own** free Gemini API key + Gmail App Password (kept in volatile session RAM only — never shared or saved on the server), chat in plain English or upload LinkedIn screenshots, verify HR emails via live DNS MX, and send tailored outreach safely.
+A **$0-cost, bring-your-own-key, approve-before-send** AI Job & Research Application Agent built by [@Faizrgb](https://github.com/Faizrgb). Anyone can open the live web app in Chrome (Phone or Laptop), upload their own PDF CV, enter **their own** free Gemini API key + Gmail App Password (kept in volatile session RAM only — never shared or saved on disk), chat in plain English or upload LinkedIn screenshots, verify HR emails via live DNS MX, and send tailored outreach safely.
 
 ---
 
@@ -36,12 +22,11 @@ A **$0-cost, bring-your-own-key, approve-before-send** AI Job & Research Applica
 
 ---
 
-## 🌐 Option 1: Use Instantly in Chrome (Samsung / iPhone / Laptop — Zero Install)
-1. Click **[🚀 LAUNCH LIVE WEB APP](https://faizrgb-ai-job-application-agent.hf.space)**.
-2. In **Tab 1 (Setup)**: Upload your `CV.pdf`, paste your own free Gemini API key (optional) + Gmail App Password.
-3. In **Tab 2 (AI Chat & Screenshot)**: Type in English or upload a LinkedIn job screenshot.
-4. In **Tab 3 (Jobs & Send)**: Tick exact verified rows → **Draft** → review preview → uncheck `Dry-Run` when ready → **Send**.
-5. In **Tab 4 (Gmail Audit & Exports)**: Scan for bounces/replies and download **PDF / Word / Excel**.
+## 🌐 Option 1: Host Live for Free on Render (Zero Credit Card — Chrome Link for Any Phone/PC)
+1. Click the **"Deploy to Render"** button at the top of this README (or go to [dashboard.render.com](https://dashboard.render.com) → **New +** → **Web Service** → connect `Faizrgb/ai-job-application-agent`).
+2. Render automatically reads `render.yaml` & `Dockerfile` on the **Free** plan (`$0`, no card needed) and gives you a live HTTPS link:  
+   `https://ai-job-application-agent.onrender.com`
+3. Open that link on **Samsung Chrome, iPhone, or any laptop** — zero download needed!
 
 ---
 
