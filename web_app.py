@@ -1,11 +1,10 @@
-"""Web-based AI Job Application Agent (Chrome UI for Laptop, Samsung Termux & Hugging Face Spaces).
+"""Web-based AI Job Application Agent (Chrome UI for Laptop, Samsung Termux & Render Free Hosting).
 
-Architecture:
-- Pure Python FastAPI server with embedded responsive 4-Tab Dark-Mode SPA (zero Node/npm build needed).
-- Multi-user session isolation via HttpOnly session cookie: each browser gets its own isolated
-  SQLite DB, unaltered CV PDF, and RAM-only credentials (never written to disk in hosted mode).
-- Local mode (LOCAL_MODE=true): loads defaults from .env and persists to ./data/.
-- Hosted mode (Hugging Face Spaces / Docker): listens on $PORT (default 7860) with isolated sessions.
+Features:
+- Per-browser HttpOnly session isolation (RAM-only credentials, isolated temp workspace & SQLite).
+- Curated + live-refreshable Gemini model dropdown (no arbitrary manual typos).
+- Dedicated /guide instructions page for 16-char Gmail App Password & Free Gemini API Key setup.
+- Safe daily send cap (default 20, max 40/day) + Sample Test Email sender (1-10 distinct test emails).
 """
 
 from __future__ import annotations
@@ -14,13 +13,15 @@ import os
 import secrets
 import shutil
 import threading
+import time
 import webbrowser
 from dataclasses import dataclass, field
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
-from fastapi import Cookie, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi import Cookie, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from chat_engine import AgentChatEngine
@@ -30,13 +31,21 @@ from src.drafter import OutreachDrafter
 from src.email_verifier import normalize_email, resolve_mx
 from src.exporter import export_docx, export_excel, export_pdf
 from src.gmail_audit import audit_gmail_inbox
-from src.mailer import SafeGmailMailer
+from src.mailer import SafeGmailMailer, build_email_message
 from src.models import OpportunityRecord
 from src.storage import ApplicationStore, make_dedupe_key
 
 LOCAL_MODE = os.getenv("LOCAL_MODE", "false").strip().lower() in ("1", "true", "yes")
 SESSIONS_ROOT = PROJECT_ROOT / "sessions"
 SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
+
+DEFAULT_GEMINI_MODELS = [
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / High Free Quota — Recommended)"},
+    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Latest Balanced)"},
+    {"id": "gemini-3.5-pro", "label": "Gemini 3.5 Pro (Deep Reasoning)"},
+    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (Stable Fallback)"},
+    {"id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash-Lite (Lightweight Fallback)"},
+]
 
 
 @dataclass
@@ -87,8 +96,8 @@ def _create_session(sid: str) -> UserSession:
         cv_path=ws / "Your_CV.pdf",
         dry_run=True,
         gemini_api_key="",
-        gemini_extraction_model="gemini-2.5-flash",
-        gemini_drafting_model="gemini-2.5-flash",
+        gemini_extraction_model="gemini-3.5-flash-lite",
+        gemini_drafting_model="gemini-3.5-flash-lite",
         gmail_address="",
         gmail_app_password="",
         sender_name="",
@@ -122,12 +131,12 @@ def _get_session(response: Response, session_id: str | None) -> UserSession:
         return _SESSIONS[sid]
 
 
-app = FastAPI(title="AI Job Application Agent", version="1.0.0")
+app = FastAPI(title="AI Job Application Agent", version="1.1.0")
 
 
 class SetupPayload(BaseModel):
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gmail_address: str = ""
     gmail_app_password: str = ""
     sender_name: str = ""
@@ -152,10 +161,65 @@ class JobIdsPayload(BaseModel):
     ids: list[int]
 
 
+class SampleTestPayload(BaseModel):
+    test_email: str
+    count: int = 5
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> str:
     _get_session(response, job_agent_sid)
     return WEB_UI_HTML
+
+
+@app.get("/guide", response_class=HTMLResponse)
+def guide_page() -> str:
+    return GUIDE_HTML
+
+
+@app.get("/api/models")
+def list_available_models(
+    response: Response,
+    job_agent_sid: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Return available Gemini models — dynamically queries Google AI Studio if user saved an API key."""
+    sess = _get_session(response, job_agent_sid)
+    models = list(DEFAULT_GEMINI_MODELS)
+    live_fetched = False
+
+    if sess.settings.has_gemini_key:
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=sess.settings.gemini_api_key)
+            fetched: list[dict[str, str]] = []
+            seen: set[str] = set()
+            for m in client.models.list():
+                name = (getattr(m, "name", "") or "").replace("models/", "")
+                actions = getattr(m, "supported_actions", None) or []
+                if not name.startswith("gemini-"):
+                    continue
+                if any(bad in name for bad in ("embedding", "imagen", "veo", "tts", "audio", "live", "aqa")):
+                    continue
+                if actions and "generateContent" not in actions:
+                    continue
+                if name not in seen:
+                    seen.add(name)
+                    disp = getattr(m, "display_name", "") or name
+                    fetched.append({"id": name, "label": f"{disp} ({name})"})
+            if fetched:
+                # Sort newest versions first
+                fetched.sort(key=lambda x: x["id"], reverse=True)
+                models = fetched[:20]
+                live_fetched = True
+        except Exception:
+            pass
+
+    return {
+        "live_fetched": live_fetched,
+        "selected": sess.settings.gemini_drafting_model,
+        "models": models,
+    }
 
 
 @app.get("/api/state")
@@ -200,9 +264,99 @@ def save_setup(
         st.gmail_app_password = payload.gmail_app_password.replace(" ", "").strip()
     if payload.sender_name.strip():
         st.sender_name = payload.sender_name.strip()
-    st.daily_send_limit = max(1, min(int(payload.daily_send_limit or 20), 25))
+    # Default 20, safe max 40/day
+    st.daily_send_limit = max(1, min(int(payload.daily_send_limit or 20), 40))
     st.dry_run = bool(payload.dry_run)
-    return {"ok": True, "dry_run": st.dry_run, "daily_send_limit": st.daily_send_limit}
+    return {"ok": True, "dry_run": st.dry_run, "daily_send_limit": st.daily_send_limit, "gemini_model": st.gemini_drafting_model}
+
+
+@app.post("/api/test-send")
+def send_sample_test_emails(
+    payload: SampleTestPayload,
+    response: Response,
+    job_agent_sid: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    """Send 1-10 distinct sample test emails to a user-provided test address to verify Gmail SMTP & CV attachment."""
+    sess = _get_session(response, job_agent_sid)
+    st = sess.settings
+    if not st.has_gmail_credentials:
+        raise HTTPException(status_code=400, detail="Enter and save your Gmail address & 16-char Gmail App Password first.")
+
+    target = normalize_email(payload.test_email)
+    if "@" not in target or "." not in target.split("@")[-1]:
+        raise HTTPException(status_code=400, detail="Enter a valid test recipient email address.")
+
+    count = max(1, min(int(payload.count or 5), 10))
+    sender_name = st.sender_name or sess.cv_summary.get("full_name") or "Candidate"
+    has_cv = st.cv_path.exists()
+
+    sample_roles = [
+        ("Junior Bioinformatics Analyst", "Sample Biotech Lab #1"),
+        ("Clinical Genomics Associate", "Sample Genomics Centre #2"),
+        ("Research Associate - Computational Biology", "Sample Research Institute #3"),
+        ("NGS Pipeline Engineer", "Sample Diagnostics Pvt. Ltd. #4"),
+        ("Life Sciences Data Analyst", "Sample Pharma R&D #5"),
+        ("Project Associate - Genomics", "Sample University Lab #6"),
+        ("Bioinformatics Application Specialist", "Sample Life Sciences #7"),
+        ("Molecular Data Curator", "Sample Precision Oncology #8"),
+        ("Junior Biostatistician", "Sample Clinical CRO #9"),
+        ("Discovery Informatics Trainee", "Sample Biopharma #10"),
+    ]
+
+    store = ApplicationStore(st.db_path)
+    mailer = SafeGmailMailer(st, store)
+
+    sent_items: list[dict[str, Any]] = []
+    failed_items: list[dict[str, Any]] = []
+
+    for i in range(count):
+        role, org = sample_roles[i % len(sample_roles)]
+        subject = f"[Sample Test {i + 1}/{count}] Application for {role} - {sender_name}"
+        body = (
+            f"Dear Hiring Team,\n\n"
+            f"This is automated sample test email #{i + 1} of {count} verifying outreach for the "
+            f"{role} position at {org}.\n\n"
+            f"{'Your unaltered CV PDF (' + st.cv_path.name + ') is attached to confirm attachment integrity.' if has_cv else 'Tip: Upload your CV PDF in Step A to also verify PDF attachment delivery.'}\n\n"
+            f"Best regards,\n{sender_name}"
+        )
+        try:
+            if has_cv:
+                msg = build_email_message(
+                    sender_name=sender_name,
+                    sender_email=st.gmail_address,
+                    recipient_email=target,
+                    subject=subject,
+                    body=body,
+                    cv_path=st.cv_path,
+                )
+            else:
+                msg = EmailMessage()
+                msg["From"] = f"{sender_name} <{st.gmail_address}>"
+                msg["To"] = target
+                msg["Subject"] = subject
+                msg.set_content(body, subtype="plain", charset="utf-8")
+
+            mailer._smtp_transmit(msg)
+            sent_items.append({"index": i + 1, "subject": subject, "cv_attached": has_cv})
+            if i < count - 1:
+                time.sleep(2.0)
+        except Exception as exc:
+            failed_items.append({"index": i + 1, "error": str(exc)[:180]})
+            break  # Stop immediately if Gmail auth/SMTP fails
+
+    if not sent_items and failed_items:
+        raise HTTPException(status_code=500, detail=f"Test send failed: {failed_items[0]['error']}")
+
+    return {
+        "ok": True,
+        "recipient": target,
+        "requested": count,
+        "sent": len(sent_items),
+        "failed": len(failed_items),
+        "cv_attached": has_cv,
+        "details": sent_items,
+        "errors": failed_items,
+    }
 
 
 @app.post("/api/upload-cv")
@@ -349,7 +503,7 @@ def draft_jobs(
     drafter = OutreachDrafter(sess.settings, cv_profile)
 
     drafted = 0
-    for jid in payload.ids[:20]:
+    for jid in payload.ids[:40]:
         opp = store.get_opportunity(int(jid))
         if not opp or opp.status == "sent":
             continue
@@ -373,14 +527,12 @@ def send_jobs(
         raise HTTPException(status_code=400, detail="Enter Gmail address & App Password in Setup before live sending.")
 
     store = ApplicationStore(sess.settings.db_path)
-    # Mark ONLY the explicitly ticked IDs as YES so unticked rows are never sent
     all_rows = store.list_opportunities(statuses=["shortlisted", "drafted"])
     ticked = set(int(i) for i in payload.ids)
     for r in all_rows:
         if r.id is not None:
             store.update_approval(r.id, "YES" if r.id in ticked else "PENDING")
 
-    # Auto-draft any ticked shortlisted item that has no draft yet
     cv_profile = parse_cv(sess.settings.cv_path, sess.settings.cv_cache_path)
     drafter = OutreachDrafter(sess.settings, cv_profile)
     for jid in ticked:
@@ -390,7 +542,10 @@ def send_jobs(
             store.save_draft(opp.id, draft.subject, draft.body, str(draft_path))
 
     mailer = SafeGmailMailer(sess.settings, store)
-    summary = mailer.send_approved_drafts(live=(not sess.settings.dry_run), limit=min(len(ticked), sess.settings.daily_send_limit))
+    summary = mailer.send_approved_drafts(
+        live=(not sess.settings.dry_run),
+        limit=min(len(ticked), sess.settings.daily_send_limit),
+    )
     return {"ok": True, "dry_run": sess.settings.dry_run, "summary": summary}
 
 
@@ -441,6 +596,84 @@ def reset_session(response: Response, job_agent_sid: str | None = Cookie(default
     return {"ok": True}
 
 
+GUIDE_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Setup Guide — 16-Char Gmail App Password &amp; Free Gemini API Key</title>
+<style>
+  :root { --bg: #0a101d; --panel: #111a2c; --border: #22324f; --text: #e6eef8; --muted: #93a7c4; --blue: #38bdf8; --green: #22c55e; --amber: #f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.55; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 18px 16px 60px; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+  a.back { display: inline-block; background: #0284c7; color: #fff; text-decoration: none; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  h1 { margin: 0; font-size: 20px; color: #fff; }
+  h2 { margin: 0 0 10px; font-size: 16.5px; color: var(--blue); }
+  ol { padding-left: 20px; margin: 8px 0; }
+  li { margin-bottom: 8px; font-size: 14px; }
+  code { background: #070d18; border: 1px solid #24385c; color: #86efac; padding: 2px 6px; border-radius: 5px; font-size: 12.5px; }
+  a.ext { color: var(--blue); font-weight: 600; }
+  .tip { background: #0d1d16; border: 1px solid #166534; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #bbf7d0; margin-top: 10px; }
+  .warn { background: #261a0a; border: 1px solid #b45309; border-radius: 10px; padding: 11px 14px; font-size: 13px; color: #fde68a; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Step-by-Step Setup Guide ($0 Cost)</h1>
+    <a class="back" href="/">&larr; Back to AI Job Agent</a>
+  </div>
+
+  <div class="card">
+    <h2>Part 1: How to Create Your 16-Character Gmail App Password</h2>
+    <p style="color:#93a7c4;font-size:13.5px;margin-top:0;">
+      Google does <strong>not</strong> allow your normal Gmail login password for automated email sending. Instead, you create a dedicated, revocable <strong>16-character App Password</strong> in ~60 seconds:
+    </p>
+    <ol>
+      <li>Open <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a> and sign into the Gmail account you want to send applications from.</li>
+      <li>Under <strong>"How you sign in to Google"</strong>, make sure <strong>2-Step Verification</strong> is turned <strong>ON</strong> (required by Google before App Passwords appear).</li>
+      <li>Once 2-Step Verification is ON, go directly to <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> <em>(or type <code>App passwords</code> in the top search bar of your Google Account page)</em>.</li>
+      <li>In the <strong>App name</strong> box, type <code>JobAgent</code> and click <strong>Create</strong>.</li>
+      <li>Google displays a yellow/white popup with a <strong>16-character password</strong> (formatted like <code>abcd efgh ijkl mnop</code>).</li>
+      <li>Click <strong>Copy</strong>, return to the AI Job Agent <strong>Setup</strong> tab, and paste it into <strong>Your 16-Char Gmail App Password</strong> (spaces are automatically removed).</li>
+    </ol>
+    <div class="warn">
+      <strong>Can't see "App Passwords"?</strong> Confirm 2-Step Verification is active on a personal <code>@gmail.com</code> account (some college/company Workspace accounts disable App Passwords at the admin level — use a personal Gmail account instead).
+    </div>
+    <div class="tip">
+      <strong>Security Note:</strong> Your App Password is kept in temporary browser-session RAM only, never saved to GitHub, and you can revoke <code>JobAgent</code> anytime in one click at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a>.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Part 2: How to Get Your Free Gemini API Key (Optional — $0 Forever)</h2>
+    <ol>
+      <li>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> and sign in with Google.</li>
+      <li>Click <strong>Create API key</strong> &rarr; copy the key.</li>
+      <li>Paste it in the <strong>Setup</strong> tab &rarr; click <strong>Save Session Settings</strong> &rarr; click <strong>Refresh Live Models</strong> to see every model available on your key!</li>
+    </ol>
+    <div class="tip">
+      <strong>$0 Guarantee:</strong> Do <strong>not</strong> attach a billing card in Google Cloud. Free-tier keys simply pause if a daily free quota is ever reached — they can never charge you. You can also leave the key blank to run in <strong>Zero-API-Key Mode</strong>!
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Part 3: Testing Safely Before Sending to Real Companies</h2>
+    <ol>
+      <li>Upload your unaltered <strong>CV PDF</strong> in Step A and save your Gmail credentials in Step B.</li>
+      <li>Use the <strong>Sample Test Emails (1–10)</strong> card in Setup to send 5 test emails to your own secondary email address — verify they arrive in Inbox with your PDF CV intact!</li>
+      <li>Keep <strong>Daily Send Cap</strong> at <code>20</code> (default) or up to <code>40</code> max — never blast 60+ emails in a single day on a personal Gmail account.</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>
+"""
+
+
 WEB_UI_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -462,13 +695,14 @@ WEB_UI_HTML = """<!DOCTYPE html>
   }
   h1 { margin: 0; font-size: 18px; color: #fff; }
   .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #192944; border: 1px solid #2e4872; color: #cbd5e1; font-weight: 600; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #192944; border: 1px solid #2e4872; color: #cbd5e1; font-weight: 600; text-decoration: none; }
   .pill.ok { background: #14532d; border-color: #22c55e; color: #86efac; }
   .pill.warn { background: #78350f; border-color: #f59e0b; color: #fde68a; }
+  .pill.guide { background: #0369a1; border-color: #38bdf8; color: #fff; }
   .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
   .tab {
-    flex: 1; min-width: 115px; text-align: center; padding: 10px 12px; border-radius: 10px;
+    flex: 1; min-width: 110px; text-align: center; padding: 10px 12px; border-radius: 10px;
     background: var(--panel); border: 1px solid var(--border); color: var(--muted);
     font-weight: 600; font-size: 13px; cursor: pointer;
   }
@@ -478,14 +712,19 @@ WEB_UI_HTML = """<!DOCTYPE html>
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 15px; margin-bottom: 12px; }
   .card h2 { margin: 0 0 10px; font-size: 15px; color: #fff; }
   label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; font-weight: 600; }
+  .lbl-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .help-link { font-size: 11.5px; color: var(--blue); text-decoration: none; font-weight: 600; }
+  .help-link:hover { text-decoration: underline; }
   input, select, textarea {
     width: 100%; background: #0b1322; color: var(--text); border: 1px solid #2b3f63;
     border-radius: 8px; padding: 9px 11px; font-size: 13.5px;
   }
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+  .inline-group { display: flex; gap: 6px; align-items: center; }
+  .inline-group select { flex: 1; }
   button {
     background: #1d3557; color: #fff; border: 1px solid #355888; border-radius: 8px;
-    padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    padding: 9px 14px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
   button.primary { background: #0284c7; border-color: #38bdf8; }
   button.green { background: #15803d; border-color: #22c55e; }
@@ -508,7 +747,7 @@ WEB_UI_HTML = """<!DOCTYPE html>
   .job-head input[type="checkbox"] { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--green); }
   .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--blue); }
   .draft-pre { background: #070d18; border: 1px solid #1d2d4a; border-radius: 8px; padding: 8px 10px; font-size: 12px; white-space: pre-wrap; margin-top: 8px; color: #cbd5e1; }
-  .toast { position: fixed; bottom: 16px; right: 16px; background: #0284c7; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; display: none; z-index: 99; }
+  .toast { position: fixed; bottom: 16px; right: 16px; background: #0284c7; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; display: none; z-index: 99; max-width: 90vw; }
 </style>
 </head>
 <body>
@@ -522,13 +761,13 @@ WEB_UI_HTML = """<!DOCTYPE html>
   </header>
 
   <div class="tabs">
-    <div class="tab active" onclick="openTab('setup', this)">1. Setup</div>
+    <div class="tab active" onclick="openTab('setup', this)">1. Setup &amp; Test</div>
     <div class="tab" onclick="openTab('chat', this)">2. AI Chat &amp; Screenshot</div>
     <div class="tab" onclick="openTab('jobs', this)">3. Jobs &amp; Send</div>
     <div class="tab" onclick="openTab('audit', this)">4. Gmail Audit &amp; Exports</div>
   </div>
 
-  <!-- TAB 1: SETUP -->
+  <!-- TAB 1: SETUP & TEST -->
   <div id="tab-setup" class="pane active">
     <div class="card">
       <h2>Step A: Upload Your Unaltered CV (PDF)</h2>
@@ -541,19 +780,28 @@ WEB_UI_HTML = """<!DOCTYPE html>
       <h2>Step B: Your Own Credentials (Session-Only, Never Shared)</h2>
       <div class="grid2">
         <div>
-          <label>Your Free Gemini API Key (Optional — from aistudio.google.com)</label>
-          <input type="password" id="geminiKey" placeholder="Paste your own AI Studio key (leave blank for Zero-Key mode)" />
+          <div class="lbl-row">
+            <label style="margin:0;">Your Free Gemini API Key (Optional)</label>
+            <a class="help-link" href="/guide" target="_blank">How to get free key &nearr;</a>
+          </div>
+          <input type="password" id="geminiKey" placeholder="Paste your AI Studio key (or leave blank for Zero-Key mode)" />
         </div>
         <div>
-          <label>Gemini Model</label>
-          <input type="text" id="geminiModel" value="gemini-2.5-flash" />
+          <label style="margin-top:0;">Available Gemini Model (Dropdown)</label>
+          <div class="inline-group">
+            <select id="geminiModel"></select>
+            <button type="button" onclick="loadModels(true)" title="Fetch live models from your Gemini API key">Refresh</button>
+          </div>
         </div>
         <div>
           <label>Your Gmail Address</label>
           <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
         </div>
         <div>
-          <label>Your 16-Char Gmail App Password (NOT login password)</label>
+          <div class="lbl-row" style="margin-top:8px;margin-bottom:4px;">
+            <label style="margin:0;">16-Char Gmail App Password (NOT login password)</label>
+            <a class="help-link" href="/guide" target="_blank">Step-by-step guide &nearr;</a>
+          </div>
           <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" />
         </div>
         <div>
@@ -561,18 +809,45 @@ WEB_UI_HTML = """<!DOCTYPE html>
           <input type="text" id="senderName" placeholder="Auto-filled from CV" />
         </div>
         <div>
-          <label>Daily Send Cap (Safe Max: 20/day)</label>
-          <input type="number" id="dailyCap" value="20" min="1" max="25" />
+          <label>Daily Send Cap (Default: 20 &middot; Safe Max: 40/day)</label>
+          <input type="number" id="dailyCap" value="20" min="1" max="40" />
         </div>
       </div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:12px;cursor:pointer;">
         <input type="checkbox" id="dryRun" checked style="width:18px;height:18px;" />
-        <span><strong>DRY-RUN SAFETY LOCK ON</strong> (Draft &amp; simulate only — uncheck ONLY when ready to send real emails)</span>
+        <span><strong>DRY-RUN SAFETY LOCK ON</strong> (Draft &amp; simulate only &mdash; uncheck ONLY when ready to send real emails)</span>
       </label>
       <div class="btn-row">
         <button class="green" onclick="saveSetup()">Save Session Settings</button>
+        <a href="/guide" target="_blank" style="text-decoration:none;"><button type="button" class="primary">Open Full Setup Guide &nearr;</button></a>
         <button class="red" onclick="resetSession()">Clear Session &amp; Keys</button>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Step C: Send Sample Test Emails (Verify Delivery Before Real Outreach)</h2>
+      <p style="font-size:12.5px;color:#8fa5c4;margin:0 0 10px;">
+        Send <strong>1 to 10 distinct sample emails</strong> (with your uploaded CV attached) to your own secondary/test email to confirm Gmail SMTP works smoothly before emailing real companies.
+      </p>
+      <div class="grid2">
+        <div>
+          <label>Test Recipient Email Address</label>
+          <input type="email" id="testEmail" placeholder="your-secondary-email@gmail.com" />
+        </div>
+        <div>
+          <label>Number of Sample Emails (1&ndash;10)</label>
+          <select id="testCount">
+            <option value="1">1 Sample Email (Quick Check)</option>
+            <option value="5" selected>5 Sample Emails (Recommended Test)</option>
+            <option value="7">7 Sample Emails</option>
+            <option value="10">10 Sample Emails (Full Batch Test)</option>
+          </select>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="primary" id="btnTestSend" onclick="runSampleTest()">Send Sample Test Emails Now</button>
+      </div>
+      <div id="testOut" style="margin-top:10px;font-size:12.5px;color:#cbd5e1;"></div>
     </div>
   </div>
 
@@ -610,7 +885,7 @@ WEB_UI_HTML = """<!DOCTYPE html>
     </div>
 
     <div class="card">
-      <h2>Tracked Jobs — Tick Exact Rows to Draft or Send</h2>
+      <h2>Tracked Jobs &mdash; Tick Exact Rows to Draft or Send</h2>
       <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
         <button onclick="loadJobs()">Refresh List</button>
         <button class="primary" onclick="draftSelected()">Draft Personalized Emails for Ticked</button>
@@ -648,7 +923,7 @@ const selectedIds = new Set();
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
-  setTimeout(() => t.style.display = 'none', 3200);
+  setTimeout(() => t.style.display = 'none', 3500);
 }
 
 function openTab(name, el) {
@@ -659,6 +934,16 @@ function openTab(name, el) {
   if (name === 'jobs') loadJobs();
 }
 
+async function loadModels(showMsg=false) {
+  const r = await fetch('/api/models'); const d = await r.json();
+  const sel = document.getElementById('geminiModel');
+  sel.innerHTML = d.models.map(m => `<option value="${esc(m.id)}" ${m.id===d.selected?'selected':''}>${esc(m.label)}</option>`).join('');
+  if (!Array.from(sel.options).some(o => o.value === d.selected) && sel.options.length) {
+    sel.selectedIndex = 0;
+  }
+  if (showMsg) toast(d.live_fetched ? `Loaded ${d.models.length} live Gemini models from your key!` : 'Showing curated Gemini models (save your API key to fetch live list).');
+}
+
 async function refreshState() {
   const r = await fetch('/api/state'); const s = await r.json();
   document.getElementById('statusPills').innerHTML = `
@@ -667,6 +952,7 @@ async function refreshState() {
     <span class="pill ${s.has_gmail?'ok':''}">Gmail: ${s.has_gmail?'Ready':'Not Set'}</span>
     <span class="pill ${s.dry_run?'warn':'ok'}">${s.dry_run?'DRY-RUN LOCK':'LIVE SEND ON'}</span>
     <span class="pill">Sent Today: ${s.sent_today}/${s.daily_send_limit}</span>
+    <a class="pill guide" href="/guide" target="_blank">Setup Guide &nearr;</a>
   `;
   document.getElementById('dryRun').checked = s.dry_run;
   document.getElementById('dailyCap').value = s.daily_send_limit;
@@ -688,21 +974,53 @@ async function uploadCV() {
 }
 
 async function saveSetup() {
+  const capVal = Math.max(1, Math.min(40, parseInt(document.getElementById('dailyCap').value, 10) || 20));
   const body = {
     gemini_api_key: document.getElementById('geminiKey').value,
-    gemini_model: document.getElementById('geminiModel').value,
+    gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
     gmail_address: document.getElementById('gmailAddr').value,
     gmail_app_password: document.getElementById('gmailPass').value,
     sender_name: document.getElementById('senderName').value,
-    daily_send_limit: parseInt(document.getElementById('dailyCap').value, 10) || 20,
+    daily_send_limit: capVal,
     dry_run: document.getElementById('dryRun').checked,
   };
   const r = await fetch('/api/setup', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   const d = await r.json();
   if (!r.ok) return toast(d.detail || 'Save failed');
+  const hadNewKey = !!document.getElementById('geminiKey').value.trim();
   document.getElementById('geminiKey').value = '';
   document.getElementById('gmailPass').value = '';
-  toast('Session settings saved in memory!'); refreshState();
+  toast('Session settings saved in memory!');
+  await refreshState();
+  if (hadNewKey) await loadModels(true);
+}
+
+async function runSampleTest() {
+  const testEmail = document.getElementById('testEmail').value.trim();
+  const count = parseInt(document.getElementById('testCount').value, 10) || 5;
+  if (!testEmail || !testEmail.includes('@')) return toast('Enter a valid test recipient email first.');
+  if (!confirm(`Send ${count} sample test email(s) right now to ${testEmail}?`)) return;
+  const btn = document.getElementById('btnTestSend');
+  const out = document.getElementById('testOut');
+  btn.disabled = true; btn.textContent = `Sending ${count} test email(s)...`;
+  out.textContent = `Transmitting ${count} distinct sample emails via Gmail SMTP... please wait ~${count * 2 + 3}s.`;
+  try {
+    const r = await fetch('/api/test-send', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({test_email: testEmail, count}),
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      out.innerHTML = `<span style="color:#fca5a5;">${esc(d.detail || 'Sample test failed')}</span>`;
+      toast(d.detail || 'Sample test failed');
+    } else {
+      out.innerHTML = `<div style="color:#86efac;font-weight:600;">Success! Sent ${d.sent}/${d.requested} distinct sample emails to ${esc(d.recipient)} (CV Attached: ${d.cv_attached ? 'YES' : 'No — upload CV in Step A to test PDF too'}).</div>`
+        + d.details.map(x => `<div class="draft-pre">#${x.index}: ${esc(x.subject)}</div>`).join('');
+      toast(`Sent ${d.sent}/${d.requested} sample test emails!`);
+    }
+  } finally {
+    btn.disabled = false; btn.textContent = 'Send Sample Test Emails Now';
+  }
 }
 
 async function resetSession() {
@@ -811,7 +1129,7 @@ async function runAudit() {
   `;
 }
 
-refreshState();
+(async () => { await refreshState(); await loadModels(false); })();
 </script>
 </body>
 </html>

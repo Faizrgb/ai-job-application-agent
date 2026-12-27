@@ -159,5 +159,32 @@ def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
     assert r_chat.status_code == 200
     assert "Zero-API-Key Mode" in r_chat.json()["reply"]
 
+    # Dedicated /guide instructions page
+    r_guide = client.get("/guide")
+    assert r_guide.status_code == 200
+    assert "16-Character Gmail App Password" in r_guide.text
+
+    # Curated Gemini model dropdown endpoint
+    r_models = client.get("/api/models")
+    assert r_models.status_code == 200
+    model_ids = [m["id"] for m in r_models.json()["models"]]
+    assert "gemini-3.5-flash-lite" in model_ids
+
+    # Daily send cap allows up to 40 (clamps >40 safely to 40)
+    r_cap = client.post("/api/setup", json={"daily_send_limit": 40, "gmail_address": "u@gmail.com", "gmail_app_password": "abcd efgh ijkl mnop"})
+    assert r_cap.status_code == 200
+    assert r_cap.json()["daily_send_limit"] == 40
+    r_cap_hi = client.post("/api/setup", json={"daily_send_limit": 99})
+    assert r_cap_hi.json()["daily_send_limit"] == 40
+
+    # Sample test email sender (mocked SMTP, verifies 5 distinct emails + CV attachment)
+    with patch("src.mailer.SafeGmailMailer._smtp_transmit") as mock_tx, patch("web_app.time.sleep"):
+        r_test = client.post("/api/test-send", json={"test_email": "tester@example.com", "count": 5})
+        assert r_test.status_code == 200
+        res_json = r_test.json()
+        assert res_json["sent"] == 5
+        assert res_json["cv_attached"] is True
+        assert mock_tx.call_count == 5
+
     # Clean up test session
     assert client.post("/api/reset-session").status_code == 200
