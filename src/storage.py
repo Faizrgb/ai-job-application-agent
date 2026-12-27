@@ -319,6 +319,12 @@ class ApplicationStore:
             rows = conn.execute(sql, params).fetchall()
             return [self._row_to_record(r) for r in rows]
 
+    def get_opportunity(self, record_id: int) -> OpportunityRecord | None:
+        """Fetch a single OpportunityRecord by primary key ID, or None if not found."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM opportunities WHERE id = ? LIMIT 1", (int(record_id),)).fetchone()
+            return self._row_to_record(row) if row else None
+
     def update_approval(self, record_id: int, approval_status: str) -> bool:
         val = approval_status.strip().upper()
         if val not in {"PENDING", "YES", "NO"}:

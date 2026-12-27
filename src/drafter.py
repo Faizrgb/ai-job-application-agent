@@ -209,12 +209,13 @@ STRICT RULES (MUST FOLLOW ALL):
         body = f"{greeting}\n\n{p1}\n\n{p2}\n\nBest regards,\n{candidate_name}"
         return DraftedEmail(subject=subject, body=body)
 
-    def draft_email(self, opp: OpportunityRecord) -> tuple[DraftedEmail, Path]:
+    def draft_email(self, opp: OpportunityRecord, *, pace_seconds: float = 0.0) -> tuple[DraftedEmail, Path]:
         """Generate a tailored email for an approved opportunity and save a human-readable preview file."""
         if self._genai_client is not None:
             try:
                 draft = self._call_gemini_draft(self._build_draft_prompt(opp))
-                time.sleep(4.2)
+                if pace_seconds > 0:
+                    time.sleep(pace_seconds)
             except Exception as exc:
                 logger.warning("Gemini drafting failed for id=%s (%s); using factual fallback", opp.id, exc)
                 draft = self._template_fallback_draft(opp)

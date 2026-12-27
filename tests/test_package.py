@@ -137,17 +137,30 @@ def test_dry_run_lock_and_unaltered_attachment_and_exports(tmp_path: Path) -> No
 
 def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
     client = TestClient(app)
+
+    # Zero-session /health probe & security headers
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["status"] == "ok"
+    assert r_health.headers.get("x-content-type-options") == "nosniff"
+    assert r_health.headers.get("x-frame-options") == "DENY"
+
     r_home = client.get("/")
     assert r_home.status_code == 200
-    assert "AI Job Application Agent" in r_home.text
+    assert "OutreachOS" in r_home.text
 
     r_state = client.get("/api/state")
     assert r_state.status_code == 200
+    assert r_state.headers.get("cache-control") == "no-store"
     data = r_state.json()
     assert data["dry_run"] is True
     assert data["has_gemini_key"] is False
 
-    # Upload synthetic CV
+    # Reject fake non-PDF file masquerading as .pdf
+    r_bad_pdf = client.post("/api/upload-cv", files={"file": ("fake.pdf", b"NOT_A_PDF", "application/pdf")})
+    assert r_bad_pdf.status_code == 400
+
+    # Upload valid synthetic CV
     cv_path = _make_sample_cv(tmp_path / "Aarav_CV.pdf")
     with cv_path.open("rb") as f:
         r_up = client.post("/api/upload-cv", files={"file": ("Aarav_CV.pdf", f, "application/pdf")})
@@ -177,14 +190,36 @@ def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
     r_cap_hi = client.post("/api/setup", json={"daily_send_limit": 99})
     assert r_cap_hi.json()["daily_send_limit"] == 40
 
-    # Sample test email sender (mocked SMTP, verifies 5 distinct emails + CV attachment)
-    with patch("src.mailer.SafeGmailMailer._smtp_transmit") as mock_tx, patch("web_app.time.sleep"):
+    # Sample test email sender (mocked single-connection SMTP, verifies 5 distinct emails + CV attachment)
+    with patch("web_app._send_batch_over_single_smtp", return_value=5) as mock_batch:
         r_test = client.post("/api/test-send", json={"test_email": "tester@example.com", "count": 5})
         assert r_test.status_code == 200
         res_json = r_test.json()
         assert res_json["sent"] == 5
         assert res_json["cv_attached"] is True
-        assert mock_tx.call_count == 5
+        assert mock_batch.call_count == 1
+        assert len(mock_batch.call_args[0][1]) == 5
+
+    # Add job (mocked MX) -> Draft -> Dry-Run send -> Export PDF/DOCX/XLSX -> Delete unsent job
+    with patch("web_app.resolve_mx", return_value=["mx.example.com"]):
+        r_add = client.post("/api/jobs/add", json={"organization": "TestBio", "role": "Analyst", "contact_email": "hr@testbio.example"})
+        assert r_add.status_code == 200
+        jid = r_add.json()["id"]
+
+    r_draft = client.post("/api/jobs/draft", json={"ids": [jid]})
+    assert r_draft.status_code == 200
+    assert r_draft.json()["drafted"] == 1
+
+    r_send = client.post("/api/jobs/send", json={"ids": [jid]})
+    assert r_send.status_code == 200
+    assert r_send.json()["summary"]["dry_run_simulated"] == 1
+
+    for fmt in ("pdf", "docx", "xlsx"):
+        r_exp = client.get(f"/api/export/{fmt}")
+        assert r_exp.status_code == 200 and len(r_exp.content) > 500
+
+    r_del = client.delete(f"/api/jobs/{jid}")
+    assert r_del.status_code == 200
 
     # Clean up test session
     assert client.post("/api/reset-session").status_code == 200

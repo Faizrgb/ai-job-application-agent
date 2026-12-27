@@ -6,6 +6,7 @@ free Google AI Studio key. Includes a clean Zero-API-Key command fallback too.
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import re
 from pathlib import Path
@@ -160,38 +161,41 @@ class AgentChatEngine:
         }
 
     def _tool_search_web_jobs(self, query: str, max_results: int = 8) -> list[dict[str, Any]]:
-        """Search public web pages using zero-cost DuckDuckGo and scan reachable pages for literal HR/recruiter emails (skipping Naukri/Indeed/Easy Apply)."""
+        """Search public web pages using zero-cost DuckDuckGo and concurrently scan reachable pages for literal HR/recruiter emails."""
         blocked = ("naukri.com", "indeed.com", "shine.com", "foundit.in", "linkedin.com/jobs/view")
-        results: list[dict[str, Any]] = []
         try:
             with DDGS() as ddgs:
-                hits = list(ddgs.text(query, max_results=max(1, min(max_results, 12))))
+                hits = list(ddgs.text(query, max_results=max(1, min(max_results, 10))))
         except Exception as exc:
             return [{"error": f"Web search temporarily unavailable: {exc}"}]
 
-        with httpx.Client(timeout=6.0, follow_redirects=True, verify=False, headers={"User-Agent": "Mozilla/5.0"}) as cli:
-            for h in hits:
-                url = h.get("href") or h.get("url") or ""
-                if not url or any(b in url.lower() for b in blocked):
-                    continue
-                snippet = h.get("body") or h.get("snippet") or ""
-                found_emails = list(extract_emails_from_text(snippet))
-                if not found_emails:
-                    try:
+        filtered = []
+        for h in hits:
+            url = h.get("href") or h.get("url") or ""
+            if url and not any(b in url.lower() for b in blocked):
+                filtered.append(h)
+
+        def _inspect(h: dict[str, Any]) -> dict[str, Any]:
+            url = h.get("href") or h.get("url") or ""
+            snippet = h.get("body") or h.get("snippet") or ""
+            found_emails = list(extract_emails_from_text(snippet))
+            if not found_emails:
+                try:
+                    with httpx.Client(timeout=4.0, follow_redirects=True, verify=False, headers={"User-Agent": "Mozilla/5.0"}) as cli:
                         resp = cli.get(url)
                         if resp.status_code == 200:
-                            found_emails = extract_emails_from_text(resp.text[:100000])[:3]
-                    except Exception:
-                        pass
-                results.append(
-                    {
-                        "title": (h.get("title") or "")[:100],
-                        "url": url,
-                        "snippet": snippet[:220],
-                        "literal_emails_found": found_emails,
-                    }
-                )
-        return results
+                            found_emails = extract_emails_from_text(resp.text[:80000])[:3]
+                except Exception:
+                    pass
+            return {
+                "title": (h.get("title") or "")[:100],
+                "url": url,
+                "snippet": snippet[:220],
+                "literal_emails_found": found_emails,
+            }
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            return list(ex.map(_inspect, filtered))
 
     def _tool_draft_emails_for_ids(self, job_ids: list[int]) -> dict[str, Any]:
         """Generate CV-grounded personalized email drafts for the given job IDs (does NOT send yet)."""
@@ -293,32 +297,26 @@ class AgentChatEngine:
         user_parts.append(types.Part.from_text(text=prompt_text))
         contents.append(types.Content(role="user", parts=user_parts))
 
-        model_name = self.settings.gemini_drafting_model or "gemini-2.5-flash"
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    tools=tools,
-                    temperature=0.3,
-                ),
-            )
-            return (response.text or "").strip() or "Done — check the Jobs tab for the updated list."
-        except Exception as exc:
-            # Clean fallback to gemini-2.5-flash if user typed a model unavailable on their key
-            if model_name != "gemini-2.5-flash":
-                try:
-                    response = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=contents,
-                        config=types.GenerateContentConfig(
-                            system_instruction=SYSTEM_INSTRUCTION,
-                            tools=tools,
-                            temperature=0.3,
-                        ),
-                    )
-                    return (response.text or "").strip() or "Done."
-                except Exception as exc2:
-                    return f"Gemini API error: {exc2}"
-            return f"Gemini API error: {exc}"
+        primary = self.settings.gemini_drafting_model or "gemini-3.5-flash-lite"
+        fallback_chain = []
+        for m in (primary, "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            if m not in fallback_chain:
+                fallback_chain.append(m)
+
+        last_err: Exception | None = None
+        for model_name in fallback_chain:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_INSTRUCTION,
+                        tools=tools,
+                        temperature=0.3,
+                    ),
+                )
+                return (response.text or "").strip() or "Done — check the Jobs tab for the updated list."
+            except Exception as exc:
+                last_err = exc
+                continue
+        return f"Gemini API error (check your API key or model selection in Setup): {last_err}"

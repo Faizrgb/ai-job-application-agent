@@ -683,8 +683,21 @@
           <option value="drafted">Drafted</option>
           <option value="sent">Sent</option>
         </select>
+        <button class="btn" onclick="selectAllUnsent()">Select All</button>
+        <button class="btn" onclick="clearSelection()">Clear</button>
         <button class="btn" onclick="draftSelected()">Draft Ticked</button>
         <button class="btn btn-emerald" onclick="sendSelected()">Send Ticked</button>
+      </div>
+
+      <div class="card" id="sendProgressBox" style="display:none;border-color:var(--emerald-bd);">
+        <div class="card-head" style="margin-bottom:8px;">
+          <div>
+            <h2 class="card-title" id="sendProgTitle">Sending Outreach...</h2>
+            <p class="card-sub" id="sendProgNote"></p>
+          </div>
+          <button class="btn btn-danger" id="btnStopSend" onclick="stopSending()">Stop Sending</button>
+        </div>
+        <div class="quota-track" style="height:7px;"><div class="quota-fill" id="sendProgBar" style="width:0%;"></div></div>
       </div>
 
       <div id="jobsList"></div>
@@ -1012,8 +1025,13 @@ function renderJobs() {
         <div class="job-top">
           ${isSent ? '<span class="pill ok" style="padding:2px 7px;">Sent</span>' : `<input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleJob(${j.id}, this.checked)" />`}
           <div style="flex:1;min-width:0;">
-            <div class="job-org">#${j.id} &middot; ${esc(j.organization)}</div>
-            <div class="job-role">${esc(j.role)}</div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+              <div>
+                <div class="job-org">#${j.id} &middot; ${esc(j.organization)}</div>
+                <div class="job-role">${esc(j.role)}</div>
+              </div>
+              ${isSent ? '' : `<button type="button" class="eye-btn" style="position:static;color:var(--text-dim);" title="Remove job" onclick="deleteJob(${j.id})">&times;</button>`}
+            </div>
             <div class="job-meta">
               <span class="pill ${pillCls}">${esc(j.status.toUpperCase())}</span>
               <span class="pill">${esc(j.location || 'India')}</span>
@@ -1032,6 +1050,27 @@ function toggleJob(id, checked) {
   if (checked) selectedIds.add(id); else selectedIds.delete(id);
   const el = document.getElementById('ji-' + id);
   if (el) el.classList.toggle('selected', checked);
+}
+
+function selectAllUnsent() {
+  allJobs.filter(j => j.status !== 'sent').forEach(j => selectedIds.add(j.id));
+  renderJobs();
+  toast(`Selected ${selectedIds.size} unsent job(s)`);
+}
+
+function clearSelection() {
+  selectedIds.clear();
+  renderJobs();
+}
+
+async function deleteJob(id) {
+  if (!confirm(`Remove job #${id} from your shortlist?`)) return;
+  const r = await fetch('/api/jobs/' + id, {method: 'DELETE'});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Delete failed');
+  selectedIds.delete(id);
+  toast(`Removed #${id}`);
+  loadJobs(); refreshState();
 }
 
 async function addManualJob() {
@@ -1062,16 +1101,54 @@ async function draftSelected() {
   loadJobs(); refreshState();
 }
 
+let pollTimer = null;
+function updateSendBanner(st) {
+  const box = document.getElementById('sendProgressBox');
+  if (!st || (!st.running && !st.current_note)) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const pct = st.total ? Math.round((st.processed / st.total) * 100) : 0;
+  document.getElementById('sendProgBar').style.width = pct + '%';
+  document.getElementById('sendProgTitle').textContent = st.running
+    ? (st.dry_run ? 'Simulating Dry-Run...' : `Live Sending (${st.sent}/${st.total} sent)`)
+    : (st.dry_run ? 'Dry-Run Simulation Finished' : 'Outreach Batch Finished');
+  document.getElementById('sendProgNote').textContent = st.current_note || '';
+  document.getElementById('btnStopSend').style.display = st.running ? 'inline-flex' : 'none';
+}
+
+function startSendPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    const r = await fetch('/api/jobs/send-status'); const st = await r.json();
+    updateSendBanner(st);
+    if (!st.running) {
+      clearInterval(pollTimer);
+      loadJobs(); refreshState();
+      toast(st.current_note || 'Batch finished');
+    }
+  }, 2000);
+}
+
+async function stopSending() {
+  await fetch('/api/jobs/send-stop', {method: 'POST'});
+  toast('Stop requested — halting safely...');
+}
+
 async function sendSelected() {
   const ids = Array.from(selectedIds);
   if (!ids.length) return toast('Tick at least one job first.');
   if (!confirm(`Process ${ids.length} ticked email(s)? (Respects your Dry-Run toggle and daily cap.)`)) return;
-  toast('Processing sends safely...');
   const r = await fetch('/api/jobs/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids})});
   const d = await r.json();
   if (!r.ok) return toast(d.detail || 'Send failed');
-  toast(`Complete: Sent=${d.summary.sent}, Simulated=${d.summary.dry_run_simulated}, Failed=${d.summary.failed}`);
-  selectedIds.clear(); loadJobs(); refreshState();
+  updateSendBanner(d.summary);
+  selectedIds.clear();
+  if (d.started_async) {
+    toast('Background sending started — watch live progress bar!');
+    startSendPolling();
+  } else {
+    toast(d.summary.current_note || 'Dry-Run simulated!');
+    loadJobs(); refreshState();
+  }
 }
 
 async function runAudit() {

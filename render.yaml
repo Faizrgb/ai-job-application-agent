@@ -4,6 +4,7 @@ services:
     runtime: docker
     plan: free
     autoDeploy: true
+    healthCheckPath: /health
     envVars:
       - key: LOCAL_MODE
         value: "false"

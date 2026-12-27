@@ -1,26 +1,33 @@
-"""Web-based AI Job Application Agent (Chrome UI for Laptop, Samsung Termux & Render Free Hosting).
+"""Web-based AI Job Application Agent (OutreachOS — Chrome UI for Laptop, Samsung Termux & Render).
 
-Features:
-- Per-browser HttpOnly session isolation (RAM-only credentials, isolated temp workspace & SQLite).
-- Curated + live-refreshable Gemini model dropdown (no arbitrary manual typos).
-- Dedicated /guide instructions page for 16-char Gmail App Password & Free Gemini API Key setup.
-- Safe daily send cap (default 20, max 40/day) + Sample Test Email sender (1-10 distinct test emails).
+Production-hardened features:
+- Zero-leak /health endpoint for Render health probes + 4h TTL session sweeper (512 MB RAM safe).
+- Per-browser HttpOnly (+ Secure on HTTPS) session isolation with RAM-only credentials & security headers.
+- Non-blocking background send worker with live progress polling (/api/jobs/send-status) and instant Stop (/api/jobs/send-stop)
+  so multi-email sends with safe delays NEVER hit Render's 100-second HTTP timeout.
+- Single-connection SMTP_SSL reuse for Sample Test Emails (1-10) so Gmail isn't hit with 10 logins in 20s.
+- Curated + live-refreshable Gemini model dropdown, dedicated /guide page, and DELETE /api/jobs/{id}.
 """
 
 from __future__ import annotations
 
 import os
+import random
 import secrets
 import shutil
+import smtplib
+import sqlite3
+import ssl
 import threading
 import time
 import webbrowser
 from dataclasses import dataclass, field
 from email.message import EmailMessage
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import Cookie, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import Cookie, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
@@ -38,6 +45,10 @@ from src.storage import ApplicationStore, make_dedupe_key
 LOCAL_MODE = os.getenv("LOCAL_MODE", "false").strip().lower() in ("1", "true", "yes")
 SESSIONS_ROOT = PROJECT_ROOT / "sessions"
 SESSIONS_ROOT.mkdir(parents=True, exist_ok=True)
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+
+SESSION_TTL_SECONDS = 60 * 60 * 4  # 4 hours idle eviction
+MAX_HOSTED_SESSIONS = 50
 
 DEFAULT_GEMINI_MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / High Free Quota — Recommended)"},
@@ -49,16 +60,79 @@ DEFAULT_GEMINI_MODELS = [
 
 
 @dataclass
+class SendJobState:
+    running: bool = False
+    stop_requested: bool = False
+    dry_run: bool = True
+    total: int = 0
+    processed: int = 0
+    sent: int = 0
+    dry_run_simulated: int = 0
+    skipped_duplicate: int = 0
+    failed: int = 0
+    current_note: str = ""
+    finished_at: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "running": self.running,
+            "stop_requested": self.stop_requested,
+            "dry_run": self.dry_run,
+            "total": self.total,
+            "processed": self.processed,
+            "sent": self.sent,
+            "dry_run_simulated": self.dry_run_simulated,
+            "skipped_duplicate": self.skipped_duplicate,
+            "failed": self.failed,
+            "current_note": self.current_note,
+        }
+
+
+@dataclass
 class UserSession:
     session_id: str
     workspace: Path
     settings: Settings
+    last_active: float = field(default_factory=time.time)
     chat_history: list[dict[str, str]] = field(default_factory=list)
     cv_summary: dict[str, Any] = field(default_factory=dict)
+    send_state: SendJobState = field(default_factory=SendJobState)
 
 
 _SESSIONS: dict[str, UserSession] = {}
 _LOCK = threading.Lock()
+
+
+@lru_cache(maxsize=4)
+def _load_template(name: str) -> str:
+    return (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+
+
+def _sweep_stale_sessions_locked() -> None:
+    """Evict idle hosted sessions to protect memory & disk on 512 MB free containers."""
+    if LOCAL_MODE:
+        return
+    now = time.time()
+    expired = [
+        sid
+        for sid, sess in _SESSIONS.items()
+        if (not sess.send_state.running) and (now - sess.last_active > SESSION_TTL_SECONDS)
+    ]
+    for sid in expired:
+        ws = _SESSIONS[sid].workspace
+        del _SESSIONS[sid]
+        shutil.rmtree(ws, ignore_errors=True)
+
+    # Hard cap to prevent memory exhaustion under heavy traffic
+    if len(_SESSIONS) >= MAX_HOSTED_SESSIONS:
+        oldest = sorted(
+            (s for s in _SESSIONS.values() if not s.send_state.running),
+            key=lambda s: s.last_active,
+        )
+        for sess in oldest[: max(1, len(_SESSIONS) - MAX_HOSTED_SESSIONS + 5)]:
+            ws = sess.workspace
+            _SESSIONS.pop(sess.session_id, None)
+            shutil.rmtree(ws, ignore_errors=True)
 
 
 def _create_session(sid: str) -> UserSession:
@@ -110,28 +184,49 @@ def _create_session(sid: str) -> UserSession:
     return UserSession(session_id=sid, workspace=ws, settings=st)
 
 
-def _get_session(response: Response, session_id: str | None) -> UserSession:
+def _get_session(request: Request, response: Response, session_id: str | None) -> UserSession:
     with _LOCK:
+        _sweep_stale_sessions_locked()
         if LOCAL_MODE:
             sid = "local"
             if sid not in _SESSIONS:
                 _SESSIONS[sid] = _create_session(sid)
+            _SESSIONS[sid].last_active = time.time()
             return _SESSIONS[sid]
 
         sid = session_id if (session_id and session_id in _SESSIONS) else secrets.token_urlsafe(20)
         if sid not in _SESSIONS:
             _SESSIONS[sid] = _create_session(sid)
+        sess = _SESSIONS[sid]
+        sess.last_active = time.time()
+
+        is_https = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        )
         response.set_cookie(
             key="job_agent_sid",
             value=sid,
             httponly=True,
+            secure=is_https,
             samesite="lax",
-            max_age=60 * 60 * 12,
+            max_age=SESSION_TTL_SECONDS,
         )
-        return _SESSIONS[sid]
+        return sess
 
 
-app = FastAPI(title="AI Job Application Agent", version="1.1.0")
+app = FastAPI(title="OutreachOS — AI Job Application Agent", version="1.2.0")
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 class SetupPayload(BaseModel):
@@ -166,27 +261,31 @@ class SampleTestPayload(BaseModel):
     count: int = 5
 
 
-TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+@app.get("/health")
+def health() -> dict[str, Any]:
+    """Zero-allocation health probe for Render (never creates a session folder)."""
+    return {"status": "ok", "active_sessions": len(_SESSIONS)}
 
 
 @app.get("/", response_class=HTMLResponse)
-def index(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> str:
-    _get_session(response, job_agent_sid)
-    return (TEMPLATES_DIR / "index.html").read_text(encoding="utf-8")
+def index(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> str:
+    _get_session(request, response, job_agent_sid)
+    return _load_template("index.html")
 
 
 @app.get("/guide", response_class=HTMLResponse)
 def guide_page() -> str:
-    return (TEMPLATES_DIR / "guide.html").read_text(encoding="utf-8")
+    return _load_template("guide.html")
 
 
 @app.get("/api/models")
 def list_available_models(
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Return available Gemini models — dynamically queries Google AI Studio if user saved an API key."""
-    sess = _get_session(response, job_agent_sid)
+    """Return available Gemini models — queries Google AI Studio live if user saved an API key."""
+    sess = _get_session(request, response, job_agent_sid)
     models = list(DEFAULT_GEMINI_MODELS)
     live_fetched = False
 
@@ -211,7 +310,6 @@ def list_available_models(
                     disp = getattr(m, "display_name", "") or name
                     fetched.append({"id": name, "label": f"{disp} ({name})"})
             if fetched:
-                # Sort newest versions first
                 fetched.sort(key=lambda x: x["id"], reverse=True)
                 models = fetched[:20]
                 live_fetched = True
@@ -226,8 +324,8 @@ def list_available_models(
 
 
 @app.get("/api/state")
-def get_state(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+def get_state(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
     store = ApplicationStore(sess.settings.db_path)
     rows = store.list_opportunities()
     return {
@@ -245,16 +343,18 @@ def get_state(response: Response, job_agent_sid: str | None = Cookie(default=Non
         "total_jobs": len(rows),
         "sent_total": sum(1 for r in rows if r.status == "sent"),
         "drafted_total": sum(1 for r in rows if r.status == "drafted"),
+        "send_state": sess.send_state.to_dict(),
     }
 
 
 @app.post("/api/setup")
 def save_setup(
     payload: SetupPayload,
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
     if payload.gemini_api_key.strip():
         st.gemini_api_key = payload.gemini_api_key.strip()
@@ -267,20 +367,39 @@ def save_setup(
         st.gmail_app_password = payload.gmail_app_password.replace(" ", "").strip()
     if payload.sender_name.strip():
         st.sender_name = payload.sender_name.strip()
-    # Default 20, safe max 40/day
     st.daily_send_limit = max(1, min(int(payload.daily_send_limit or 20), 40))
     st.dry_run = bool(payload.dry_run)
-    return {"ok": True, "dry_run": st.dry_run, "daily_send_limit": st.daily_send_limit, "gemini_model": st.gemini_drafting_model}
+    return {
+        "ok": True,
+        "dry_run": st.dry_run,
+        "daily_send_limit": st.daily_send_limit,
+        "gemini_model": st.gemini_drafting_model,
+    }
+
+
+def _send_batch_over_single_smtp(settings: Settings, messages: list[EmailMessage]) -> int:
+    """Reuse ONE authenticated SMTP_SSL connection for fast, clean sample batch testing."""
+    context = ssl.create_default_context()
+    sent = 0
+    with smtplib.SMTP_SSL(SafeGmailMailer.SMTP_HOST, SafeGmailMailer.SMTP_PORT, timeout=30, context=context) as server:
+        server.login(settings.gmail_address, settings.gmail_app_password)
+        for idx, msg in enumerate(messages):
+            server.send_message(msg)
+            sent += 1
+            if idx < len(messages) - 1:
+                time.sleep(1.2)
+    return sent
 
 
 @app.post("/api/test-send")
 def send_sample_test_emails(
     payload: SampleTestPayload,
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    """Send 1-10 distinct sample test emails to a user-provided test address to verify Gmail SMTP & CV attachment."""
-    sess = _get_session(response, job_agent_sid)
+    """Send 1-10 distinct sample test emails over ONE reused SMTP_SSL connection to verify delivery & CV PDF."""
+    sess = _get_session(request, response, job_agent_sid)
     st = sess.settings
     if not st.has_gmail_credentials:
         raise HTTPException(status_code=400, detail="Enter and save your Gmail address & 16-char Gmail App Password first.")
@@ -306,12 +425,8 @@ def send_sample_test_emails(
         ("Discovery Informatics Trainee", "Sample Biopharma #10"),
     ]
 
-    store = ApplicationStore(st.db_path)
-    mailer = SafeGmailMailer(st, store)
-
-    sent_items: list[dict[str, Any]] = []
-    failed_items: list[dict[str, Any]] = []
-
+    messages: list[EmailMessage] = []
+    details: list[dict[str, Any]] = []
     for i in range(count):
         role, org = sample_roles[i % len(sample_roles)]
         subject = f"[Sample Test {i + 1}/{count}] Application for {role} - {sender_name}"
@@ -319,61 +434,58 @@ def send_sample_test_emails(
             f"Dear Hiring Team,\n\n"
             f"This is automated sample test email #{i + 1} of {count} verifying outreach for the "
             f"{role} position at {org}.\n\n"
-            f"{'Your unaltered CV PDF (' + st.cv_path.name + ') is attached to confirm attachment integrity.' if has_cv else 'Tip: Upload your CV PDF in Step A to also verify PDF attachment delivery.'}\n\n"
+            f"{'Your unaltered CV PDF (' + st.cv_path.name + ') is attached to confirm attachment integrity.' if has_cv else 'Tip: Upload your CV PDF in Step 1 to also verify PDF attachment delivery.'}\n\n"
             f"Best regards,\n{sender_name}"
         )
-        try:
-            if has_cv:
-                msg = build_email_message(
-                    sender_name=sender_name,
-                    sender_email=st.gmail_address,
-                    recipient_email=target,
-                    subject=subject,
-                    body=body,
-                    cv_path=st.cv_path,
-                )
-            else:
-                msg = EmailMessage()
-                msg["From"] = f"{sender_name} <{st.gmail_address}>"
-                msg["To"] = target
-                msg["Subject"] = subject
-                msg.set_content(body, subtype="plain", charset="utf-8")
+        if has_cv:
+            msg = build_email_message(
+                sender_name=sender_name,
+                sender_email=st.gmail_address,
+                recipient_email=target,
+                subject=subject,
+                body=body,
+                cv_path=st.cv_path,
+            )
+        else:
+            msg = EmailMessage()
+            msg["From"] = f"{sender_name} <{st.gmail_address}>"
+            msg["To"] = target
+            msg["Subject"] = subject
+            msg.set_content(body, subtype="plain", charset="utf-8")
+        messages.append(msg)
+        details.append({"index": i + 1, "subject": subject, "cv_attached": has_cv})
 
-            mailer._smtp_transmit(msg)
-            sent_items.append({"index": i + 1, "subject": subject, "cv_attached": has_cv})
-            if i < count - 1:
-                time.sleep(2.0)
-        except Exception as exc:
-            failed_items.append({"index": i + 1, "error": str(exc)[:180]})
-            break  # Stop immediately if Gmail auth/SMTP fails
-
-    if not sent_items and failed_items:
-        raise HTTPException(status_code=500, detail=f"Test send failed: {failed_items[0]['error']}")
+    try:
+        sent_cnt = _send_batch_over_single_smtp(st, messages)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Test send failed: {str(exc)[:180]}")
 
     return {
         "ok": True,
         "recipient": target,
         "requested": count,
-        "sent": len(sent_items),
-        "failed": len(failed_items),
+        "sent": sent_cnt,
+        "failed": count - sent_cnt,
         "cv_attached": has_cv,
-        "details": sent_items,
-        "errors": failed_items,
+        "details": details[:sent_cnt],
     }
 
 
 @app.post("/api/upload-cv")
 async def upload_cv(
+    request: Request,
     response: Response,
     file: UploadFile = File(...),
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    sess = _get_session(request, response, job_agent_sid)
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Please upload a valid .pdf CV file.")
     raw = await file.read()
     if len(raw) > 10 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="CV PDF must be under 10 MB.")
+    if not raw.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="File does not appear to be a valid PDF document.")
 
     safe_name = Path(file.filename).name
     target = sess.workspace / safe_name
@@ -395,12 +507,13 @@ async def upload_cv(
 
 @app.post("/api/chat")
 async def chat_endpoint(
+    request: Request,
     response: Response,
     message: str = Form(default=""),
     screenshot: UploadFile | None = File(default=None),
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    sess = _get_session(request, response, job_agent_sid)
     store = ApplicationStore(sess.settings.db_path)
     engine = AgentChatEngine(sess.settings, store)
 
@@ -408,6 +521,8 @@ async def chat_endpoint(
     img_mime = "image/jpeg"
     if screenshot and screenshot.filename:
         img_bytes = await screenshot.read()
+        if len(img_bytes) > 8 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Screenshot image must be under 8 MB.")
         img_mime = screenshot.content_type or "image/jpeg"
 
     reply = engine.chat(message, sess.chat_history, image_bytes=img_bytes, image_mime=img_mime)
@@ -419,8 +534,8 @@ async def chat_endpoint(
 
 
 @app.get("/api/jobs")
-def list_jobs(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+def list_jobs(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
     store = ApplicationStore(sess.settings.db_path)
     rows = store.list_opportunities()
     return {
@@ -451,10 +566,11 @@ def list_jobs(response: Response, job_agent_sid: str | None = Cookie(default=Non
 @app.post("/api/jobs/add")
 def add_job(
     payload: ManualJobPayload,
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    sess = _get_session(request, response, job_agent_sid)
     em = normalize_email(payload.contact_email)
     if "@" not in em:
         raise HTTPException(status_code=400, detail="Invalid email syntax.")
@@ -492,69 +608,195 @@ def add_job(
     return {"ok": True, "id": new_id, "mx_host": mxs[0]}
 
 
-@app.post("/api/jobs/draft")
-def draft_jobs(
-    payload: JobIdsPayload,
+@app.delete("/api/jobs/{job_id}")
+def delete_job(
+    job_id: int,
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    """Delete an unsent job from the user's tracker."""
+    sess = _get_session(request, response, job_agent_sid)
+    with sqlite3.connect(sess.settings.db_path) as conn:
+        row = conn.execute("SELECT status FROM opportunities WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if row[0] == "sent":
+            raise HTTPException(status_code=400, detail="Cannot delete an already-sent application (kept for deduplication).")
+        conn.execute("DELETE FROM opportunities WHERE id=?", (job_id,))
+        conn.commit()
+    return {"ok": True, "deleted_id": job_id}
+
+
+@app.post("/api/jobs/draft")
+def draft_jobs(
+    payload: JobIdsPayload,
+    request: Request,
+    response: Response,
+    job_agent_sid: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
     if not sess.settings.cv_path.exists():
         raise HTTPException(status_code=400, detail="Upload your CV PDF in the Setup tab first.")
     store = ApplicationStore(sess.settings.db_path)
     cv_profile = parse_cv(sess.settings.cv_path, sess.settings.cv_cache_path)
     drafter = OutreachDrafter(sess.settings, cv_profile)
 
+    ids = [int(i) for i in payload.ids[:40]]
+    pace = 1.2 if len(ids) > 1 else 0.0
     drafted = 0
-    for jid in payload.ids[:40]:
-        opp = store.get_opportunity(int(jid))
+    for jid in ids:
+        opp = store.get_opportunity(jid)
         if not opp or opp.status == "sent":
             continue
         store.update_approval(opp.id, "YES")
-        draft, draft_path = drafter.draft_email(opp)
+        draft, draft_path = drafter.draft_email(opp, pace_seconds=pace)
         store.save_draft(opp.id, draft.subject, draft.body, str(draft_path))
         drafted += 1
     return {"ok": True, "drafted": drafted}
 
 
+def _background_send_worker(sess: UserSession, ticked_ids: list[int]) -> None:
+    st = sess.settings
+    state = sess.send_state
+    store = ApplicationStore(st.db_path)
+    mailer = SafeGmailMailer(st, store)
+
+    try:
+        cv_profile = parse_cv(st.cv_path, st.cv_cache_path)
+        drafter = OutreachDrafter(st, cv_profile)
+
+        sent_today = store.count_sent_today()
+        remaining = max(0, st.daily_send_limit - sent_today)
+        work_ids = ticked_ids[:remaining] if (not st.dry_run) else ticked_ids
+        state.total = len(work_ids)
+
+        if not work_ids:
+            state.current_note = f"Daily cap reached ({sent_today}/{st.daily_send_limit})."
+            return
+
+        for idx, jid in enumerate(work_ids):
+            if state.stop_requested:
+                state.current_note = "Stopped safely by user."
+                break
+            sess.last_active = time.time()
+            opp = store.get_opportunity(jid)
+            if not opp or opp.status == "sent":
+                state.processed += 1
+                continue
+
+            if store.has_already_emailed(opp.contact_email, opp.dedupe_key, exclude_id=opp.id):
+                state.skipped_duplicate += 1
+                state.processed += 1
+                continue
+
+            if opp.status == "shortlisted" or not opp.email_body:
+                state.current_note = f"Drafting email for {opp.organization}..."
+                draft, draft_path = drafter.draft_email(opp, pace_seconds=0.8)
+                store.save_draft(opp.id, draft.subject, draft.body, str(draft_path))
+                opp = store.get_opportunity(jid)
+
+            if not opp or not opp.contact_email or not opp.email_body:
+                state.failed += 1
+                state.processed += 1
+                continue
+
+            if st.dry_run:
+                state.dry_run_simulated += 1
+                state.processed += 1
+                state.current_note = f"[Dry-Run] Simulated {opp.organization} ({opp.contact_email})"
+                continue
+
+            try:
+                state.current_note = f"Sending {idx + 1}/{len(work_ids)} to {opp.organization} ({opp.contact_email})..."
+                msg = build_email_message(
+                    sender_name=st.sender_name or cv_profile.full_name,
+                    sender_email=st.gmail_address,
+                    recipient_email=opp.contact_email,
+                    subject=opp.email_subject,
+                    body=opp.email_body,
+                    cv_path=st.cv_path,
+                )
+                mailer._smtp_transmit(msg)
+                store.mark_sent(opp.id)
+                state.sent += 1
+            except Exception as exc:
+                store.mark_failed(opp.id, str(exc)[:180])
+                state.failed += 1
+            state.processed += 1
+
+            # Safe human-like delay with 1-second stop polling so Stop button responds immediately
+            if (not st.dry_run) and (idx < len(work_ids) - 1) and (not state.stop_requested):
+                delay = int(random.uniform(max(20, st.min_delay_seconds), max(35, st.max_delay_seconds)))
+                for rem in range(delay, 0, -1):
+                    if state.stop_requested:
+                        break
+                    state.current_note = f"Sent {state.sent}/{len(work_ids)} · Safe delay: {rem}s before next send..."
+                    time.sleep(1.0)
+
+        if not state.stop_requested:
+            if st.dry_run:
+                state.current_note = f"Dry-Run complete: simulated {state.dry_run_simulated} email(s). Turn Dry-Run OFF in Setup to send live."
+            else:
+                state.current_note = f"Complete: {state.sent} sent, {state.failed} failed, {state.skipped_duplicate} duplicates skipped."
+    finally:
+        state.running = False
+        state.finished_at = time.time()
+
+
 @app.post("/api/jobs/send")
 def send_jobs(
     payload: JobIdsPayload,
+    request: Request,
     response: Response,
     job_agent_sid: str | None = Cookie(default=None),
 ) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+    """Start non-blocking send worker (never times out on Render) or complete Dry-Run immediately."""
+    sess = _get_session(request, response, job_agent_sid)
+    if sess.send_state.running:
+        raise HTTPException(status_code=409, detail="A send batch is already running — watch live progress or click Stop.")
     if not sess.settings.cv_path.exists():
         raise HTTPException(status_code=400, detail="Upload your CV PDF in the Setup tab first.")
     if not sess.settings.dry_run and not sess.settings.has_gmail_credentials:
         raise HTTPException(status_code=400, detail="Enter Gmail address & App Password in Setup before live sending.")
 
-    store = ApplicationStore(sess.settings.db_path)
-    all_rows = store.list_opportunities(statuses=["shortlisted", "drafted"])
-    ticked = set(int(i) for i in payload.ids)
-    for r in all_rows:
-        if r.id is not None:
-            store.update_approval(r.id, "YES" if r.id in ticked else "PENDING")
+    ticked = [int(i) for i in dict.fromkeys(payload.ids)][: sess.settings.daily_send_limit]
+    if not ticked:
+        raise HTTPException(status_code=400, detail="Tick at least one job first.")
 
-    cv_profile = parse_cv(sess.settings.cv_path, sess.settings.cv_cache_path)
-    drafter = OutreachDrafter(sess.settings, cv_profile)
-    for jid in ticked:
-        opp = store.get_opportunity(jid)
-        if opp and opp.status == "shortlisted":
-            draft, draft_path = drafter.draft_email(opp)
-            store.save_draft(opp.id, draft.subject, draft.body, str(draft_path))
-
-    mailer = SafeGmailMailer(sess.settings, store)
-    summary = mailer.send_approved_drafts(
-        live=(not sess.settings.dry_run),
-        limit=min(len(ticked), sess.settings.daily_send_limit),
+    sess.send_state = SendJobState(
+        running=True,
+        stop_requested=False,
+        dry_run=sess.settings.dry_run,
+        total=len(ticked),
+        current_note="Starting...",
     )
-    return {"ok": True, "dry_run": sess.settings.dry_run, "summary": summary}
+
+    if sess.settings.dry_run:
+        # Dry-Run completes fast synchronously so UI updates instantaneously
+        _background_send_worker(sess, ticked)
+        return {"ok": True, "started_async": False, "dry_run": True, "summary": sess.send_state.to_dict()}
+
+    threading.Thread(target=_background_send_worker, args=(sess, ticked), daemon=True).start()
+    return {"ok": True, "started_async": True, "dry_run": False, "summary": sess.send_state.to_dict()}
+
+
+@app.get("/api/jobs/send-status")
+def send_status(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
+    return sess.send_state.to_dict()
+
+
+@app.post("/api/jobs/send-stop")
+def send_stop(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
+    sess.send_state.stop_requested = True
+    return {"ok": True, "stop_requested": True}
 
 
 @app.post("/api/gmail-audit")
-def gmail_audit(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
-    sess = _get_session(response, job_agent_sid)
+def gmail_audit(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+    sess = _get_session(request, response, job_agent_sid)
     if not sess.settings.has_gmail_credentials:
         raise HTTPException(status_code=400, detail="Enter your Gmail address & App Password in the Setup tab first.")
     store = ApplicationStore(sess.settings.db_path)
@@ -570,8 +812,8 @@ def gmail_audit(response: Response, job_agent_sid: str | None = Cookie(default=N
 
 
 @app.get("/api/export/{fmt}")
-def export_report(fmt: str, response: Response, job_agent_sid: str | None = Cookie(default=None)):
-    sess = _get_session(response, job_agent_sid)
+def export_report(fmt: str, request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)):
+    sess = _get_session(request, response, job_agent_sid)
     store = ApplicationStore(sess.settings.db_path)
     records = store.list_opportunities()
     cand_name = sess.cv_summary.get("full_name") or sess.settings.sender_name or "Candidate"
@@ -590,9 +832,11 @@ def export_report(fmt: str, response: Response, job_agent_sid: str | None = Cook
 
 
 @app.post("/api/reset-session")
-def reset_session(response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
+def reset_session(request: Request, response: Response, job_agent_sid: str | None = Cookie(default=None)) -> dict[str, Any]:
     if not LOCAL_MODE and job_agent_sid and job_agent_sid in _SESSIONS:
-        ws = _SESSIONS[job_agent_sid].workspace
+        sess = _SESSIONS[job_agent_sid]
+        sess.send_state.stop_requested = True
+        ws = sess.workspace
         del _SESSIONS[job_agent_sid]
         shutil.rmtree(ws, ignore_errors=True)
     response.delete_cookie("job_agent_sid")
