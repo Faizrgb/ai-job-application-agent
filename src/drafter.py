@@ -159,7 +159,7 @@ TARGET OPPORTUNITY:
 {style_guidance}
 
 STRICT RULES (MUST FOLLOW ALL):
-1. STRICT FACTUAL ACCURACY: Use ONLY facts explicitly present in the candidate's CV. Never fabricate qualifications, degrees, experience, or test scores.
+1. STRICT FACTUAL ACCURACY: Use ONLY facts explicitly present in the candidate's CV. Never fabricate qualifications, degrees, experience, or test scores. Refer to completed degrees accurately as a graduate (NEVER write "student" or "currently pursuing" unless the CV explicitly states "pursuing" or "expected").
 2. CONCISE & FOCUSED: Keep the email strictly focused (75 to 115 words total, excluding sign-off). Mention ONLY 1 concise role-relevant highlight tailored specifically to this position — do NOT dump a long list of tools or unrelated projects since the CV is already attached.
 3. NO CONTACT CLUTTER: Do NOT include phone number, email address, GitHub link, or LinkedIn link in the body or signature (they are already on the CV).
 4. NO PLACEHOLDERS: Never use bracketed placeholders like [Date] or [Name].
