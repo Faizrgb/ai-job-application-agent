@@ -3,6 +3,7 @@ services:
     name: ai-job-application-agent
     runtime: docker
     plan: free
+    autoDeploy: true
     envVars:
       - key: LOCAL_MODE
         value: "false"

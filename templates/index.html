@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>OutreachOS — AI Job Application Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #09090b;
+    --bg-elev: #111114;
+    --bg-card: #131316;
+    --bg-input: #0c0c0f;
+    --bg-hover: rgba(255, 255, 255, 0.04);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.15);
+    --text: #fafafa;
+    --text-sec: #a1a1aa;
+    --text-dim: #71717a;
+    --accent: #fafafa;
+    --accent-inv: #09090b;
+    --emerald: #10b981;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --emerald-bd: rgba(16, 185, 129, 0.28);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --amber-bd: rgba(245, 158, 11, 0.28);
+    --rose: #f43f5e;
+    --rose-bg: rgba(244, 63, 94, 0.12);
+    --rose-bd: rgba(244, 63, 94, 0.28);
+    --violet: #8b5cf6;
+    --violet-bg: rgba(139, 92, 246, 0.12);
+    --violet-bd: rgba(139, 92, 246, 0.28);
+    --radius: 14px;
+    --radius-sm: 10px;
+    --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+  /* Subtle Vercel/Linear ambient top aura */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(60% 38% at 50% -10%, rgba(139, 92, 246, 0.11), transparent 70%),
+      radial-gradient(40% 30% at 88% 8%, rgba(16, 185, 129, 0.06), transparent 70%);
+  }
+
+  .shell { position: relative; z-index: 1; display: flex; min-height: 100vh; }
+
+  /* DESKTOP SIDEBAR */
+  .sidebar {
+    width: 256px; flex-shrink: 0;
+    background: rgba(12, 12, 15, 0.86); backdrop-filter: blur(16px);
+    border-right: 1px solid var(--border);
+    padding: 20px 14px; display: flex; flex-direction: column; gap: 20px;
+    position: sticky; top: 0; height: 100vh;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px; }
+  .brand-mark {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(135deg, #fafafa 0%, #a1a1aa 100%);
+    color: #09090b; display: grid; place-items: center; font-weight: 700; font-size: 14px;
+    box-shadow: 0 0 20px rgba(255,255,255,0.12);
+  }
+  .brand-title { font-weight: 600; font-size: 14.5px; letter-spacing: -0.02em; color: #fff; }
+  .brand-sub { font-size: 11px; color: var(--text-dim); margin-top: -1px; }
+
+  .nav-group { display: flex; flex-direction: column; gap: 3px; }
+  .nav-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); padding: 0 10px 6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px;
+    color: var(--text-sec); font-weight: 500; font-size: 13.5px; cursor: pointer;
+    border: 1px solid transparent; transition: all 0.15s ease; text-decoration: none;
+  }
+  .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.78; }
+  .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+  .nav-item.active {
+    background: rgba(255, 255, 255, 0.07); color: #fff;
+    border-color: var(--border); box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+  .nav-item.active svg { opacity: 1; color: #fff; }
+  .nav-badge {
+    margin-left: auto; font-size: 11px; font-family: var(--mono);
+    background: rgba(255,255,255,0.07); color: var(--text-sec); padding: 1px 7px; border-radius: 999px;
+  }
+
+  .sidebar-status {
+    margin-top: auto; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .st-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-sec); }
+  .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; margin-right: 6px; }
+  .dot.ok { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+  .dot.warn { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .dot.off { background: #52525b; }
+  .quota-track { height: 5px; background: rgba(255,255,255,0.07); border-radius: 999px; overflow: hidden; margin-top: 2px; }
+  .quota-fill { height: 100%; background: linear-gradient(90deg, var(--emerald), #34d399); border-radius: 999px; transition: width 0.3s ease; }
+
+  /* MOBILE HEADER & BOTTOM BAR */
+  .mobile-top {
+    display: none; position: sticky; top: 0; z-index: 30;
+    background: rgba(9, 9, 11, 0.84); backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border); padding: 11px 16px;
+    align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .mobile-nav {
+    display: none; position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+    background: rgba(12, 12, 15, 0.92); backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(4, 1fr); gap: 4px;
+  }
+  .m-tab {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 6px 4px; border-radius: 10px; color: var(--text-dim); font-size: 10.5px; font-weight: 500; cursor: pointer;
+  }
+  .m-tab svg { width: 19px; height: 19px; }
+  .m-tab.active { color: #fff; background: rgba(255,255,255,0.07); }
+
+  /* MAIN CONTENT */
+  .main { flex: 1; min-width: 0; padding: 28px 34px 90px; max-width: 1040px; margin: 0 auto; width: 100%; }
+  .page-head { margin-bottom: 22px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .page-title { margin: 0; font-size: 23px; font-weight: 600; letter-spacing: -0.03em; color: #fff; }
+  .page-desc { margin: 4px 0 0; font-size: 13.5px; color: var(--text-sec); }
+
+  .pane { display: none; animation: fadeIn 0.18s ease; }
+  .pane.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* CARDS */
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.035);
+  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .card-title { margin: 0; font-size: 14.5px; font-weight: 600; letter-spacing: -0.015em; color: #fff; }
+  .card-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--text-sec); }
+
+  /* PILLS */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 500;
+    padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04); color: var(--text-sec); text-decoration: none; white-space: nowrap;
+  }
+  .pill.ok { background: var(--emerald-bg); border-color: var(--emerald-bd); color: #6ee7b7; }
+  .pill.warn { background: var(--amber-bg); border-color: var(--amber-bd); color: #fcd34d; }
+  .pill.err { background: var(--rose-bg); border-color: var(--rose-bd); color: #fda4af; }
+  .pill.violet { background: var(--violet-bg); border-color: var(--violet-bd); color: #c4b5fd; }
+
+  /* DROPZONE */
+  .dropzone {
+    border: 1.5px dashed var(--border-strong); border-radius: 12px; padding: 22px 18px;
+    text-align: center; background: rgba(255,255,255,0.015); cursor: pointer;
+    transition: all 0.16s ease; position: relative;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: rgba(255,255,255,0.42); background: rgba(255,255,255,0.035); }
+  .dropzone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .dz-icon {
+    width: 38px; height: 38px; border-radius: 10px; margin: 0 auto 10px;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+    display: grid; place-items: center; color: #fff;
+  }
+  .dz-title { font-weight: 500; font-size: 13.5px; color: #fff; }
+  .dz-sub { font-size: 12px; color: var(--text-dim); margin-top: 3px; }
+  .cv-parsed {
+    margin-top: 12px; padding: 12px 14px; border-radius: 10px;
+    background: var(--emerald-bg); border: 1px solid var(--emerald-bd);
+    display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+  .skill-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: rgba(9,9,11,0.55); border: 1px solid rgba(255,255,255,0.1); color: #e4e4e7; }
+
+  /* FORM CONTROLS */
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  label { font-size: 12px; font-weight: 500; color: var(--text-sec); }
+  .field-link { font-size: 11.5px; color: #c4b5fd; text-decoration: none; font-weight: 500; }
+  .field-link:hover { text-decoration: underline; color: #fff; }
+
+  input[type="text"], input[type="email"], input[type="password"], input[type="number"], input[type="search"], select, textarea {
+    width: 100%; background: var(--bg-input); color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 9.5px 12px; font-family: var(--font); font-size: 13.5px;
+    transition: border-color 0.15s, box-shadow 0.15s; outline: none;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: rgba(255,255,255,0.34); box-shadow: 0 0 0 3px rgba(255,255,255,0.06);
+  }
+  select option { background: #141418; color: #fafafa; }
+  .input-wrap { position: relative; display: flex; align-items: center; }
+  .input-wrap input { padding-right: 38px; }
+  .eye-btn {
+    position: absolute; right: 8px; background: transparent; border: none; color: var(--text-dim);
+    padding: 4px; cursor: pointer; display: grid; place-items: center;
+  }
+  .eye-btn:hover { color: #fff; }
+  .inline-row { display: flex; gap: 8px; align-items: center; }
+  .inline-row > *:first-child { flex: 1; }
+
+  /* RANGE & SWITCH */
+  .cap-box { display: flex; align-items: center; gap: 12px; }
+  input[type="range"] { flex: 1; accent-color: #fafafa; cursor: pointer; padding: 0; border: none; background: transparent; }
+  .cap-num { width: 64px !important; text-align: center; font-family: var(--mono); font-weight: 600; }
+
+  .switch-card {
+    margin-top: 14px; padding: 13px 15px; border-radius: 11px;
+    background: rgba(255,255,255,0.025); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; cursor: pointer;
+  }
+  .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: #27272a; border-radius: 999px;
+    border: 1px solid var(--border-strong); transition: 0.2s;
+  }
+  .slider::before {
+    content: ""; position: absolute; height: 18px; width: 18px; left: 2px; top: 2px;
+    background: #fafafa; border-radius: 50%; transition: 0.2s;
+  }
+  .switch input:checked + .slider { background: var(--amber); border-color: var(--amber); }
+  .switch input:checked + .slider::before { transform: translateX(18px); background: #09090b; }
+
+  /* BUTTONS — VERCEL / LINEAR STYLE */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 9px 15px; border-radius: 9px; font-family: var(--font); font-size: 13px; font-weight: 500;
+    cursor: pointer; border: 1px solid var(--border); background: rgba(255,255,255,0.05);
+    color: var(--text); transition: all 0.15s ease; text-decoration: none; white-space: nowrap;
+  }
+  .btn:hover { background: rgba(255,255,255,0.1); border-color: var(--border-strong); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn svg { width: 15px; height: 15px; }
+  .btn-primary { background: #fafafa; color: #09090b; border-color: #fafafa; font-weight: 600; }
+  .btn-primary:hover { background: #e4e4e7; border-color: #e4e4e7; }
+  .btn-emerald { background: var(--emerald); color: #042f2e; border-color: var(--emerald); font-weight: 600; }
+  .btn-emerald:hover { background: #34d399; border-color: #34d399; }
+  .btn-danger { background: transparent; color: #fda4af; border-color: var(--rose-bd); }
+  .btn-danger:hover { background: var(--rose-bg); }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+  /* SEGMENTED COUNT PILLS */
+  .seg { display: inline-flex; background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg-btn {
+    padding: 6px 13px; border-radius: 7px; border: none; background: transparent;
+    color: var(--text-sec); font-size: 12.5px; font-weight: 500; cursor: pointer; transition: 0.15s;
+  }
+  .seg-btn.active { background: #fafafa; color: #09090b; font-weight: 600; }
+
+  /* CHAT COPILOT (CLAUDE / CURSOR STYLE) */
+  .chat-shell {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+    display: flex; flex-direction: column; height: calc(100vh - 185px); min-height: 480px; overflow: hidden;
+  }
+  .chat-feed { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .chat-empty { margin: auto; text-align: center; max-width: 480px; padding: 24px 12px; }
+  .chat-empty h3 { margin: 10px 0 6px; font-size: 16.5px; font-weight: 600; letter-spacing: -0.02em; }
+  .chat-empty p { margin: 0 0 16px; font-size: 13px; color: var(--text-sec); }
+  .prompt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; text-align: left; }
+  .prompt-chip {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; font-size: 12.5px; color: var(--text-sec); cursor: pointer; transition: 0.15s;
+  }
+  .prompt-chip:hover { border-color: var(--border-strong); color: #fff; background: rgba(255,255,255,0.06); }
+  .prompt-chip b { display: block; color: #fff; font-size: 12.5px; margin-bottom: 2px; }
+
+  .bubble { max-width: 84%; padding: 11px 14px; border-radius: 13px; font-size: 13.5px; line-height: 1.55; word-break: break-word; }
+  .bubble.user { align-self: flex-end; background: #fafafa; color: #09090b; border-bottom-right-radius: 4px; font-weight: 450; }
+  .bubble.bot { align-self: flex-start; background: #18181c; border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
+  .bubble.bot code { font-family: var(--mono); font-size: 12px; background: rgba(0,0,0,0.45); padding: 1px 5px; border-radius: 5px; color: #6ee7b7; }
+  .bubble.bot pre { font-family: var(--mono); font-size: 11.5px; background: #09090b; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; margin: 8px 0; }
+  .shot-thumb { max-width: 180px; border-radius: 8px; border: 1px solid var(--border); margin-bottom: 6px; display: block; }
+
+  .composer-wrap { padding: 12px 14px; border-top: 1px solid var(--border); background: #0e0e11; }
+  .shot-preview-bar { display: none; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px; background: rgba(139,92,246,0.12); border: 1px solid var(--violet-bd); border-radius: 8px; font-size: 12px; color: #ddd6fe; }
+  .composer {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 12px; padding: 6px 8px;
+  }
+  .composer:focus-within { border-color: rgba(255,255,255,0.38); }
+  .composer input[type="text"] { border: none; background: transparent; padding: 6px 4px; box-shadow: none; }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text-sec); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; position: relative;
+  }
+  .icon-btn:hover { background: var(--bg-hover); color: #fff; }
+  .icon-btn input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .send-btn { width: 34px; height: 34px; border-radius: 8px; border: none; background: #fafafa; color: #09090b; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+  .send-btn:hover { background: #e4e4e7; }
+
+  /* KPI METRICS & JOBS */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .kpi { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .kpi-val { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; font-family: var(--mono); color: #fff; }
+  .kpi-lbl { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  .toolbar input[type="search"] { flex: 1; min-width: 190px; }
+
+  .job-item {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 10px; transition: border-color 0.15s;
+  }
+  .job-item:hover { border-color: var(--border-strong); }
+  .job-item.selected { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.04); }
+  .job-item.sent { border-color: rgba(16, 185, 129, 0.28); }
+  .job-top { display: flex; gap: 12px; align-items: flex-start; }
+  .job-top input[type="checkbox"] { width: 17px; height: 17px; margin-top: 3px; accent-color: var(--emerald); cursor: pointer; }
+  .job-org { font-size: 14.5px; font-weight: 600; color: #fff; letter-spacing: -0.015em; }
+  .job-role { font-size: 13px; color: var(--text-sec); margin-top: 1px; }
+  .job-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .mono-pill { font-family: var(--mono); font-size: 11.5px; color: #d4d4d8; background: #09090b; border: 1px solid var(--border); padding: 2px 8px; border-radius: 6px; }
+  details.draft-acc { margin-top: 10px; background: #0b0b0e; border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px; }
+  details.draft-acc summary { cursor: pointer; font-size: 12px; font-weight: 500; color: #c4b5fd; }
+  .draft-body { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 12.5px; white-space: pre-wrap; color: #d4d4d8; font-family: var(--font); }
+
+  /* EXPORT CARDS */
+  .export-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .export-card {
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; text-decoration: none; color: var(--text); transition: all 0.15s ease; display: flex; flex-direction: column; gap: 6px;
+  }
+  .export-card:hover { border-color: rgba(255,255,255,0.3); transform: translateY(-2px); background: rgba(255,255,255,0.03); }
+  .export-tag { font-family: var(--mono); font-size: 11px; color: var(--emerald); font-weight: 600; }
+
+  .log-box { background: #0b0b0e; border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; font-size: 12.5px; margin-top: 10px; }
+
+  /* TOAST */
+  .toast {
+    position: fixed; bottom: 22px; right: 22px; z-index: 99;
+    background: #fafafa; color: #09090b; padding: 10px 16px; border-radius: 10px;
+    font-size: 13px; font-weight: 600; box-shadow: 0 10px 35px rgba(0,0,0,0.55);
+    display: none; max-width: 90vw;
+  }
+
+  /* RESPONSIVE */
+  @media (max-width: 860px) {
+    .sidebar { display: none; }
+    .mobile-top { display: flex; }
+    .mobile-nav { display: grid; }
+    .main { padding: 16px 14px 94px; }
+    .grid2, .prompt-grid, .export-grid { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .chat-shell { height: calc(100vh - 210px); min-height: 410px; }
+    .toast { bottom: 78px; right: 14px; left: 14px; text-align: center; }
+  }
+</style>
+</head>
+<body>
+
+<!-- MOBILE TOP BAR -->
+<div class="mobile-top">
+  <div style="display:flex;align-items:center;gap:9px;">
+    <div class="brand-mark" style="width:28px;height:28px;font-size:12px;">OS</div>
+    <div>
+      <div class="brand-title" style="font-size:13.5px;">OutreachOS</div>
+      <div class="brand-sub" id="mSubStatus">Dry-Run Lock Active</div>
+    </div>
+  </div>
+  <div style="display:flex;gap:6px;align-items:center;">
+    <span class="pill" id="mQuotaPill">0/20</span>
+    <a class="pill violet" href="/guide" target="_blank">Guide &nearr;</a>
+  </div>
+</div>
+
+<div class="shell">
+  <!-- DESKTOP SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">OS</div>
+      <div>
+        <div class="brand-title">OutreachOS</div>
+        <div class="brand-sub">AI Job Application Agent</div>
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">Workspace</div>
+      <div class="nav-item active" data-nav="setup" onclick="switchTab('setup')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Setup &amp; Test
+      </div>
+      <div class="nav-item" data-nav="chat" onclick="switchTab('chat')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        AI Copilot
+      </div>
+      <div class="nav-item" data-nav="jobs" onclick="switchTab('jobs')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+        Jobs &amp; Send
+        <span class="nav-badge" id="navJobCount">0</span>
+      </div>
+      <div class="nav-item" data-nav="audit" onclick="switchTab('audit')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        Audit &amp; Exports
+      </div>
+    </div>
+
+    <div class="nav-group">
+      <div class="nav-label">Resources</div>
+      <a class="nav-item" href="/guide" target="_blank">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        Setup Guide &nearr;
+      </a>
+    </div>
+
+    <div class="sidebar-status">
+      <div class="st-row"><span><span class="dot off" id="dotCv"></span>CV PDF</span><span id="lblCv" style="color:var(--text);">Missing</span></div>
+      <div class="st-row"><span><span class="dot off" id="dotGem"></span>Gemini AI</span><span id="lblGem">Zero-Key</span></div>
+      <div class="st-row"><span><span class="dot off" id="dotMail"></span>Gmail SMTP</span><span id="lblMail">Not Set</span></div>
+      <div class="st-row"><span><span class="dot warn" id="dotMode"></span>Mode</span><span id="lblMode">Dry-Run</span></div>
+      <div style="margin-top:4px;">
+        <div class="st-row" style="font-size:11px;"><span>Daily Quota</span><span class="mono" id="lblQuota">0 / 20</span></div>
+        <div class="quota-track"><div class="quota-fill" id="quotaFill" style="width:0%;"></div></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="main">
+
+    <!-- TAB 1: SETUP & TEST -->
+    <section id="pane-setup" class="pane active">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Workspace Setup</h1>
+          <p class="page-desc">Bring your own CV, free Gemini key, and Gmail App Password. Session-isolated in RAM &mdash; never shared.</p>
+        </div>
+        <a class="btn" href="/guide" target="_blank">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          Gmail &amp; Key Guide &nearr;
+        </a>
+      </div>
+
+      <!-- STEP A: CV -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">1. Source-of-Truth CV (PDF)</h2>
+            <p class="card-sub">Parsed read-only for tailored drafting and attached completely unaltered to every application.</p>
+          </div>
+          <span class="pill" id="cvStatusPill">Not Uploaded</span>
+        </div>
+        <div class="dropzone" id="dz">
+          <input type="file" id="cvFile" accept=".pdf" onchange="uploadCV()" />
+          <div class="dz-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div class="dz-title">Click to upload or drop your CV PDF</div>
+          <div class="dz-sub">PDF up to 10 MB &middot; Raw bytes preserved untouched</div>
+        </div>
+        <div class="cv-parsed" id="cvParsedBox">
+          <div>
+            <div style="font-weight:600;color:#fff;font-size:13.5px;" id="cvParsedName"></div>
+            <div style="font-size:12px;color:#a7f3d0;" id="cvParsedMeta"></div>
+            <div class="skill-chips" id="cvSkills"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP B: CREDENTIALS -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">2. Credentials &amp; AI Model</h2>
+            <p class="card-sub">Stored only in temporary memory for your browser session.</p>
+          </div>
+          <span class="pill violet">$0 Free Tier Ready</span>
+        </div>
+
+        <div class="grid2">
+          <div class="field">
+            <div class="field-head">
+              <label for="geminiKey">Gemini API Key (Optional)</label>
+              <a class="field-link" href="/guide" target="_blank">Get free key &nearr;</a>
+            </div>
+            <div class="input-wrap">
+              <input type="password" id="geminiKey" placeholder="AIza... (blank = Zero-Key mode)" autocomplete="off" />
+              <button type="button" class="eye-btn" onclick="toggleVis('geminiKey')" title="Show/Hide">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="geminiModel">Gemini Model</label>
+              <span style="font-size:11px;color:var(--text-dim);">Dropdown only</span>
+            </div>
+            <div class="inline-row">
+              <select id="geminiModel"></select>
+              <button type="button" class="btn" onclick="loadModels(true)" title="Load live available models from your API key">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="gmailAddr">Gmail Address</label>
+            <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="gmailPass">16-Char Gmail App Password</label>
+              <a class="field-link" href="/guide" target="_blank">How to create &nearr;</a>
+            </div>
+            <div class="input-wrap">
+              <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
+              <button type="button" class="eye-btn" onclick="toggleVis('gmailPass')" title="Show/Hide">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="senderName">Sender Display Name</label>
+            <input type="text" id="senderName" placeholder="Auto-filled from uploaded CV" />
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="dailyCap">Daily Send Cap</label>
+              <span style="font-size:11px;color:var(--text-dim);">Default 20 &middot; Safe Max 40</span>
+            </div>
+            <div class="cap-box">
+              <input type="range" id="dailyCapRange" min="1" max="40" value="20" oninput="document.getElementById('dailyCap').value=this.value" />
+              <input type="number" id="dailyCap" class="cap-num" min="1" max="40" value="20" oninput="document.getElementById('dailyCapRange').value=Math.max(1,Math.min(40,this.value||20))" />
+            </div>
+          </div>
+        </div>
+
+        <label class="switch-card">
+          <div>
+            <div style="font-weight:600;font-size:13.5px;color:#fff;">Dry-Run Safety Lock</div>
+            <div style="font-size:12px;color:var(--text-sec);">When ON, emails are drafted &amp; simulated only. Turn OFF only when ready for live Gmail sends.</div>
+          </div>
+          <span class="switch">
+            <input type="checkbox" id="dryRun" checked />
+            <span class="slider"></span>
+          </span>
+        </label>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="saveSetup()">Save Settings</button>
+          <button class="btn btn-danger" onclick="resetSession()">Clear Session &amp; Keys</button>
+        </div>
+      </div>
+
+      <!-- STEP C: SAMPLE TEST SENDER -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">3. Sample Email Delivery Test</h2>
+            <p class="card-sub">Send 1–10 distinct test emails (with your unaltered CV PDF) to your own test inbox to confirm Gmail SMTP works before real outreach.</p>
+          </div>
+          <span class="pill">Safe Sandbox Test</span>
+        </div>
+
+        <div class="grid2">
+          <div class="field">
+            <label for="testEmail">Test Recipient Email</label>
+            <input type="email" id="testEmail" placeholder="your-secondary-email@gmail.com" />
+          </div>
+          <div class="field">
+            <label>Number of Sample Emails</label>
+            <div class="seg" id="testCountSeg">
+              <button type="button" class="seg-btn" data-val="1" onclick="setTestCount(1,this)">1</button>
+              <button type="button" class="seg-btn active" data-val="5" onclick="setTestCount(5,this)">5 (Default)</button>
+              <button type="button" class="seg-btn" data-val="7" onclick="setTestCount(7,this)">7</button>
+              <button type="button" class="seg-btn" data-val="10" onclick="setTestCount(10,this)">10</button>
+            </div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btnTestSend" onclick="runSampleTest()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            Send Sample Test Emails
+          </button>
+        </div>
+        <div id="testOut"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: AI COPILOT -->
+    <section id="pane-chat" class="pane">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">AI Copilot &amp; Vision</h1>
+          <p class="page-desc">Chat in plain English or upload a LinkedIn job screenshot — powered by your own Gemini API key.</p>
+        </div>
+        <span class="pill violet" id="chatModelBadge">gemini-3.5-flash-lite</span>
+      </div>
+
+      <div class="chat-shell">
+        <div class="chat-feed" id="chatFeed">
+          <div class="chat-empty" id="chatEmpty">
+            <div class="brand-mark" style="margin:0 auto;width:40px;height:40px;font-size:16px;">AI</div>
+            <h3>What would you like to work on?</h3>
+            <p>Search verified openings, audit your Gmail inbox, verify HR domains, or drop a LinkedIn job screenshot directly from your phone.</p>
+            <div class="prompt-grid">
+              <div class="prompt-chip" onclick="usePrompt('Search bioinformatics and genomics job openings in Delhi NCR with direct HR emails')">
+                <b>Discover Openings</b>Find Delhi NCR biotech roles with literal HR emails
+              </div>
+              <div class="prompt-chip" onclick="usePrompt('Check my Gmail inbox for any delivery bounces or HR replies')">
+                <b>Scan Gmail Inbox</b>Audit bounces and surface HR responses
+              </div>
+              <div class="prompt-chip" onclick="usePrompt('Show a summary of all my tracked jobs and daily send quota')">
+                <b>Pipeline Status</b>Check shortlisted, drafted, and sent counts
+              </div>
+              <div class="prompt-chip" onclick="document.getElementById('shotFile').click()">
+                <b>Read Screenshot</b>Upload a LinkedIn job post from your gallery
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="shot-preview-bar" id="shotBar">
+            <span id="shotName" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+            <button type="button" class="eye-btn" style="position:static;color:#fda4af;" onclick="clearShot()">&times;</button>
+          </div>
+          <div class="composer">
+            <div class="icon-btn" title="Attach LinkedIn job screenshot">
+              <input type="file" id="shotFile" accept="image/*" onchange="onShotPick()" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </div>
+            <input type="text" id="chatMsg" placeholder="Ask anything or attach a LinkedIn job screenshot..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <button type="button" class="send-btn" onclick="sendChat()" title="Send">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: JOBS & OUTREACH -->
+    <section id="pane-jobs" class="pane">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Outreach Pipeline</h1>
+          <p class="page-desc">Review DNS-MX verified opportunities, preview tailored drafts, and send safely under your daily cap.</p>
+        </div>
+        <button class="btn btn-primary" onclick="toggleAddDrawer()">+ Add Opportunity</button>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val" id="kTotal">0</div><div class="kpi-lbl">Total Tracked</div></div>
+        <div class="kpi"><div class="kpi-val" id="kReady">0</div><div class="kpi-lbl">Ready to Draft</div></div>
+        <div class="kpi"><div class="kpi-val" id="kDrafted">0</div><div class="kpi-lbl">Drafted Previews</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--emerald);" id="kSent">0</div><div class="kpi-lbl">Sent Applications</div></div>
+      </div>
+
+      <div class="card" id="addDrawer" style="display:none;">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Add Verified Opportunity</h2>
+            <p class="card-sub">Automatically runs live DNS MX lookup before adding to your shortlist.</p>
+          </div>
+          <button class="btn" onclick="toggleAddDrawer()">Close</button>
+        </div>
+        <div class="grid2">
+          <input id="mOrg" placeholder="Company / Institute Name *" />
+          <input id="mRole" placeholder="Job Title / Designation *" />
+          <input id="mEmail" placeholder="Verified HR / PI Email *" />
+          <input id="mLoc" placeholder="City / Location (e.g. Gurugram, Delhi NCR)" />
+          <input id="mSalary" placeholder="Salary / Stipend (e.g. Rs. 40,000/mo)" />
+          <input id="mAddr" placeholder="Office Address &amp; Phone Number" />
+        </div>
+        <div class="btn-row"><button class="btn btn-primary" onclick="addManualJob()">Verify MX &amp; Add</button></div>
+      </div>
+
+      <div class="toolbar">
+        <input type="search" id="jobSearch" placeholder="Search company, role, city, or email..." oninput="renderJobs()" />
+        <select id="jobFilter" style="width:auto;min-width:135px;" onchange="renderJobs()">
+          <option value="all">All Statuses</option>
+          <option value="shortlisted">Shortlisted</option>
+          <option value="drafted">Drafted</option>
+          <option value="sent">Sent</option>
+        </select>
+        <button class="btn" onclick="draftSelected()">Draft Ticked</button>
+        <button class="btn btn-emerald" onclick="sendSelected()">Send Ticked</button>
+      </div>
+
+      <div id="jobsList"></div>
+    </section>
+
+    <!-- TAB 4: AUDIT & EXPORTS -->
+    <section id="pane-audit" class="pane">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Gmail Audit &amp; Downloads</h1>
+          <p class="page-desc">Read-only IMAP bounce/reply verification and instant PDF, Word, and Excel reports.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Live Gmail Delivery Audit</h2>
+            <p class="card-sub">Scans All Mail, Spam, and Trash (strictly read-only) for bounces and recruiter responses.</p>
+          </div>
+          <button class="btn btn-primary" id="btnAudit" onclick="runAudit()">Run Inbox Audit</button>
+        </div>
+        <div id="auditOut" style="font-size:13px;color:var(--text-sec);">Click <strong>Run Inbox Audit</strong> after entering your Gmail App Password in Setup.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Downloadable Tracker Reports</h2>
+            <p class="card-sub">Export every tracked opportunity, address, phone, salary, and delivery status in one click.</p>
+          </div>
+        </div>
+        <div class="export-grid">
+          <a class="export-card" href="/api/export/pdf" target="_blank">
+            <span class="export-tag">.PDF REPORT</span>
+            <strong style="font-size:14px;">Print-Ready PDF</strong>
+            <span style="font-size:12px;color:var(--text-sec);">Best for reading on phone or sharing via WhatsApp.</span>
+          </a>
+          <a class="export-card" href="/api/export/docx" target="_blank">
+            <span class="export-tag" style="color:#c4b5fd;">.DOCX DOCUMENT</span>
+            <strong style="font-size:14px;">Microsoft Word</strong>
+            <span style="font-size:12px;color:var(--text-sec);">Editable structured document for Word &amp; Google Docs.</span>
+          </a>
+          <a class="export-card" href="/api/export/xlsx" target="_blank">
+            <span class="export-tag" style="color:#fcd34d;">.XLSX WORKBOOK</span>
+            <strong style="font-size:14px;">Multi-Sheet Excel</strong>
+            <span style="font-size:12px;color:var(--text-sec);">Separated sheets for Sent, Private Jobs &amp; Academic.</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- MOBILE BOTTOM NAV -->
+<nav class="mobile-nav">
+  <div class="m-tab active" data-mnav="setup" onclick="switchTab('setup')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    Setup
+  </div>
+  <div class="m-tab" data-mnav="chat" onclick="switchTab('chat')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    Copilot
+  </div>
+  <div class="m-tab" data-mnav="jobs" onclick="switchTab('jobs')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+    Jobs
+  </div>
+  <div class="m-tab" data-mnav="audit" onclick="switchTab('audit')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+    Audit
+  </div>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let allJobs = [];
+const selectedIds = new Set();
+let testCountVal = 5;
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function fmtMarkdown(raw) {
+  let s = esc(raw);
+  s = s.replace(/```(?:json|text|)?\n?([\s\S]*?)```/g, '<pre>$1</pre>');
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/\n/g, '<br/>');
+  return s;
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => t.style.display = 'none', 3400);
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  document.getElementById('pane-' + name).classList.add('active');
+  document.querySelectorAll('.nav-item[data-nav]').forEach(n => n.classList.toggle('active', n.dataset.nav === name));
+  document.querySelectorAll('.m-tab[data-mnav]').forEach(n => n.classList.toggle('active', n.dataset.mnav === name));
+  if (name === 'jobs') loadJobs();
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+function toggleVis(id) {
+  const inp = document.getElementById(id);
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+function setTestCount(v, el) {
+  testCountVal = v;
+  document.querySelectorAll('#testCountSeg .seg-btn').forEach(b => b.classList.toggle('active', b === el));
+}
+
+function toggleAddDrawer() {
+  const d = document.getElementById('addDrawer');
+  d.style.display = d.style.display === 'none' ? 'block' : 'none';
+}
+
+async function loadModels(showMsg = false) {
+  const r = await fetch('/api/models'); const d = await r.json();
+  const sel = document.getElementById('geminiModel');
+  sel.innerHTML = d.models.map(m => `<option value="${esc(m.id)}" ${m.id === d.selected ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+  if (!Array.from(sel.options).some(o => o.value === d.selected) && sel.options.length) sel.selectedIndex = 0;
+  document.getElementById('chatModelBadge').textContent = sel.value || d.selected;
+  if (showMsg) toast(d.live_fetched ? `Loaded ${d.models.length} live Gemini models from your key` : 'Showing curated Gemini models (save API key to refresh live)');
+}
+
+async function refreshState() {
+  const r = await fetch('/api/state'); const s = await r.json();
+  // Sidebar dots & labels
+  document.getElementById('dotCv').className = 'dot ' + (s.cv_uploaded ? 'ok' : 'warn');
+  document.getElementById('lblCv').textContent = s.cv_uploaded ? 'Ready' : 'Missing';
+  document.getElementById('dotGem').className = 'dot ' + (s.has_gemini_key ? 'ok' : 'off');
+  document.getElementById('lblGem').textContent = s.has_gemini_key ? 'Connected' : 'Zero-Key';
+  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'off');
+  document.getElementById('lblMail').textContent = s.has_gmail ? 'Connected' : 'Not Set';
+  document.getElementById('dotMode').className = 'dot ' + (s.dry_run ? 'warn' : 'ok');
+  document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live SMTP';
+  document.getElementById('lblQuota').textContent = `${s.sent_today} / ${s.daily_send_limit}`;
+  document.getElementById('quotaFill').style.width = Math.min(100, Math.round((s.sent_today / Math.max(1, s.daily_send_limit)) * 100)) + '%';
+  document.getElementById('navJobCount').textContent = s.total_jobs;
+
+  // Mobile header
+  document.getElementById('mSubStatus').textContent = s.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
+  document.getElementById('mQuotaPill').textContent = `${s.sent_today}/${s.daily_send_limit}`;
+  document.getElementById('chatModelBadge').textContent = s.has_gemini_key ? s.gemini_model : 'Zero-Key Mode';
+
+  document.getElementById('dryRun').checked = s.dry_run;
+  document.getElementById('dailyCap').value = s.daily_send_limit;
+  document.getElementById('dailyCapRange').value = s.daily_send_limit;
+  if (s.gmail_address) document.getElementById('gmailAddr').value = s.gmail_address;
+  if (s.sender_name) document.getElementById('senderName').value = s.sender_name;
+
+  const cvPill = document.getElementById('cvStatusPill');
+  if (s.cv_uploaded && s.cv_summary && s.cv_summary.full_name) {
+    cvPill.className = 'pill ok'; cvPill.textContent = 'Parsed & Verified';
+    document.getElementById('cvParsedBox').style.display = 'flex';
+    document.getElementById('cvParsedName').textContent = `${s.cv_summary.full_name} — ${s.cv_summary.filename}`;
+    document.getElementById('cvParsedMeta').textContent = (s.cv_summary.education || []).join(' • ') || 'CV PDF loaded read-only';
+    document.getElementById('cvSkills').innerHTML = (s.cv_summary.skills || []).slice(0, 8).map(sk => `<span class="chip">${esc(sk)}</span>`).join('');
+  } else {
+    cvPill.className = 'pill warn'; cvPill.textContent = 'Upload Required';
+  }
+}
+
+async function uploadCV() {
+  const f = document.getElementById('cvFile').files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  toast('Parsing CV PDF...');
+  const r = await fetch('/api/upload-cv', {method: 'POST', body: fd});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Upload failed');
+  toast(`CV loaded: ${d.cv_summary.full_name}`);
+  refreshState();
+}
+
+async function saveSetup() {
+  const capVal = Math.max(1, Math.min(40, parseInt(document.getElementById('dailyCap').value, 10) || 20));
+  const rawGem = document.getElementById('geminiKey').value.trim();
+  const body = {
+    gemini_api_key: rawGem,
+    gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
+    gmail_address: document.getElementById('gmailAddr').value.trim(),
+    gmail_app_password: document.getElementById('gmailPass').value.trim(),
+    sender_name: document.getElementById('senderName').value.trim(),
+    daily_send_limit: capVal,
+    dry_run: document.getElementById('dryRun').checked,
+  };
+  const r = await fetch('/api/setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Save failed');
+  document.getElementById('geminiKey').value = '';
+  document.getElementById('gmailPass').value = '';
+  toast('Settings saved securely in session RAM');
+  await refreshState();
+  if (rawGem) await loadModels(true);
+}
+
+async function runSampleTest() {
+  const testEmail = document.getElementById('testEmail').value.trim();
+  if (!testEmail || !testEmail.includes('@')) return toast('Enter a valid test recipient email first.');
+  if (!confirm(`Send ${testCountVal} distinct sample test email(s) to ${testEmail}?`)) return;
+  const btn = document.getElementById('btnTestSend');
+  const out = document.getElementById('testOut');
+  btn.disabled = true; btn.textContent = `Sending ${testCountVal} test email(s)...`;
+  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Transmitting ${testCountVal} distinct sample emails via Gmail SMTP...</div>`;
+  try {
+    const r = await fetch('/api/test-send', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({test_email: testEmail, count: testCountVal}),
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      out.innerHTML = `<div class="log-box" style="border-color:var(--rose-bd);color:#fda4af;">${esc(d.detail || 'Test failed')}</div>`;
+      toast(d.detail || 'Test failed');
+    } else {
+      out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);">
+        <div style="color:#6ee7b7;font-weight:600;margin-bottom:6px;">Delivered ${d.sent}/${d.requested} sample test emails to ${esc(d.recipient)} (CV PDF Attached: ${d.cv_attached ? 'Yes' : 'No'})</div>
+        ${d.details.map(x => `<div style="font-family:var(--mono);font-size:11.5px;color:var(--text-sec);margin-top:3px;">#${x.index} &middot; ${esc(x.subject)}</div>`).join('')}
+      </div>`;
+      toast(`Sent ${d.sent}/${d.requested} sample emails!`);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Send Sample Test Emails';
+  }
+}
+
+async function resetSession() {
+  if (!confirm('Clear all credentials, CV, and jobs in this session?')) return;
+  await fetch('/api/reset-session', {method: 'POST'});
+  location.reload();
+}
+
+function onShotPick() {
+  const f = document.getElementById('shotFile').files[0];
+  if (!f) return;
+  document.getElementById('shotName').textContent = `Screenshot attached: ${f.name}`;
+  document.getElementById('shotBar').style.display = 'flex';
+}
+function clearShot() {
+  document.getElementById('shotFile').value = '';
+  document.getElementById('shotBar').style.display = 'none';
+}
+function usePrompt(txt) {
+  document.getElementById('chatMsg').value = txt;
+  sendChat();
+}
+function appendBubble(role, html) {
+  const empty = document.getElementById('chatEmpty');
+  if (empty) empty.remove();
+  const feed = document.getElementById('chatFeed');
+  const div = document.createElement('div');
+  div.className = 'bubble ' + role;
+  div.innerHTML = html;
+  feed.appendChild(div);
+  feed.scrollTop = feed.scrollHeight;
+  return div;
+}
+
+async function sendChat() {
+  const inp = document.getElementById('chatMsg');
+  const shot = document.getElementById('shotFile').files[0];
+  const txt = inp.value.trim();
+  if (!txt && !shot) return;
+
+  let userHtml = '';
+  if (shot) {
+    const url = URL.createObjectURL(shot);
+    userHtml += `<img class="shot-thumb" src="${url}" alt="screenshot" />`;
+  }
+  userHtml += esc(txt || 'Extract job details & verify email from this screenshot.');
+  appendBubble('user', userHtml);
+  inp.value = '';
+
+  const fd = new FormData(); fd.append('message', txt);
+  if (shot) fd.append('screenshot', shot);
+  clearShot();
+
+  const pending = appendBubble('bot', '<span style="color:var(--text-dim);">Thinking &amp; running tools...</span>');
+  const r = await fetch('/api/chat', {method: 'POST', body: fd});
+  const d = await r.json();
+  pending.innerHTML = fmtMarkdown(d.reply || d.detail || 'Error');
+  refreshState();
+}
+
+async function loadJobs() {
+  const r = await fetch('/api/jobs'); const d = await r.json();
+  allJobs = d.jobs || [];
+  document.getElementById('kTotal').textContent = allJobs.length;
+  document.getElementById('kReady').textContent = allJobs.filter(x => x.status === 'shortlisted').length;
+  document.getElementById('kDrafted').textContent = allJobs.filter(x => x.status === 'drafted').length;
+  document.getElementById('kSent').textContent = allJobs.filter(x => x.status === 'sent').length;
+  renderJobs();
+}
+
+function renderJobs() {
+  const q = document.getElementById('jobSearch').value.trim().toLowerCase();
+  const flt = document.getElementById('jobFilter').value;
+  const list = allJobs.filter(j => {
+    if (flt !== 'all' && j.status !== flt) return false;
+    if (q && !(j.organization + ' ' + j.role + ' ' + j.location + ' ' + j.email).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const el = document.getElementById('jobsList');
+  if (!list.length) {
+    el.innerHTML = '<div class="card" style="text-align:center;color:var(--text-sec);padding:34px;">No opportunities match. Click <strong>+ Add Opportunity</strong> above or use <strong>AI Copilot</strong> to search or upload a LinkedIn screenshot.</div>';
+    return;
+  }
+  el.innerHTML = list.map(j => {
+    const isSent = j.status === 'sent';
+    const isSel = selectedIds.has(j.id);
+    const pillCls = isSent ? 'ok' : (j.status === 'drafted' ? 'violet' : 'warn');
+    return `
+      <div class="job-item ${isSent ? 'sent' : ''} ${isSel ? 'selected' : ''}" id="ji-${j.id}">
+        <div class="job-top">
+          ${isSent ? '<span class="pill ok" style="padding:2px 7px;">Sent</span>' : `<input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleJob(${j.id}, this.checked)" />`}
+          <div style="flex:1;min-width:0;">
+            <div class="job-org">#${j.id} &middot; ${esc(j.organization)}</div>
+            <div class="job-role">${esc(j.role)}</div>
+            <div class="job-meta">
+              <span class="pill ${pillCls}">${esc(j.status.toUpperCase())}</span>
+              <span class="pill">${esc(j.location || 'India')}</span>
+              <span class="pill">${esc(j.salary || 'Undisclosed')}</span>
+              <span class="mono-pill">${esc(j.email)}</span>
+            </div>
+            ${j.body ? `<details class="draft-acc"><summary>Preview Drafted Email (${esc(j.subject)})</summary><div class="draft-body">${esc(j.body)}</div></details>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleJob(id, checked) {
+  if (checked) selectedIds.add(id); else selectedIds.delete(id);
+  const el = document.getElementById('ji-' + id);
+  if (el) el.classList.toggle('selected', checked);
+}
+
+async function addManualJob() {
+  const payload = {
+    organization: document.getElementById('mOrg').value,
+    role: document.getElementById('mRole').value,
+    contact_email: document.getElementById('mEmail').value,
+    location: document.getElementById('mLoc').value,
+    salary: document.getElementById('mSalary').value,
+    address_or_phone: document.getElementById('mAddr').value,
+  };
+  const r = await fetch('/api/jobs/add', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Add failed');
+  toast(`MX verified (${d.mx_host}) — added #${d.id}`);
+  ['mOrg','mRole','mEmail','mLoc','mSalary','mAddr'].forEach(i => document.getElementById(i).value = '');
+  toggleAddDrawer(); loadJobs(); refreshState();
+}
+
+async function draftSelected() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return toast('Tick at least one job first.');
+  toast(`Drafting ${ids.length} tailored email(s)...`);
+  const r = await fetch('/api/jobs/draft', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids})});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Draft failed');
+  toast(`Drafted ${d.drafted} email(s) — expand previews to review`);
+  loadJobs(); refreshState();
+}
+
+async function sendSelected() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return toast('Tick at least one job first.');
+  if (!confirm(`Process ${ids.length} ticked email(s)? (Respects your Dry-Run toggle and daily cap.)`)) return;
+  toast('Processing sends safely...');
+  const r = await fetch('/api/jobs/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids})});
+  const d = await r.json();
+  if (!r.ok) return toast(d.detail || 'Send failed');
+  toast(`Complete: Sent=${d.summary.sent}, Simulated=${d.summary.dry_run_simulated}, Failed=${d.summary.failed}`);
+  selectedIds.clear(); loadJobs(); refreshState();
+}
+
+async function runAudit() {
+  const btn = document.getElementById('btnAudit');
+  const out = document.getElementById('auditOut');
+  btn.disabled = true; btn.textContent = 'Scanning...';
+  out.textContent = 'Scanning All Mail, Spam & Trash (read-only)...';
+  try {
+    const r = await fetch('/api/gmail-audit', {method: 'POST'});
+    const d = await r.json();
+    if (!r.ok) { out.innerHTML = `<span style="color:#fda4af;">${esc(d.detail || 'Audit failed')}</span>`; return; }
+    out.innerHTML = `
+      <div class="kpi-grid" style="margin-top:6px;">
+        <div class="kpi"><div class="kpi-val">${d.total_sent_tracked}</div><div class="kpi-lbl">Tracked Sent</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--emerald);">${d.delivered_cleanly}</div><div class="kpi-lbl">Cleanly Delivered</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:var(--rose);">${d.bounce_count}</div><div class="kpi-lbl">Bounced</div></div>
+        <div class="kpi"><div class="kpi-val" style="color:#c4b5fd;">${d.replies.length}</div><div class="kpi-lbl">HR Replies</div></div>
+      </div>
+      ${d.bounces.length ? '<div style="font-weight:600;color:#fda4af;margin-top:8px;">Bounces Detected</div>' + d.bounces.map(b => `<div class="log-box" style="border-color:var(--rose-bd);"><span class="mono-pill">${esc(b.email)}</span> (${esc(b.organization)}) &mdash; ${esc(b.reason)}</div>`).join('') : '<div class="log-box" style="border-color:var(--emerald-bd);color:#6ee7b7;">Zero bounces detected across All Mail, Spam &amp; Trash.</div>'}
+      ${d.replies.length ? '<div style="font-weight:600;color:#c4b5fd;margin-top:12px;">Recent HR Replies / Acknowledgements</div>' + d.replies.map(x => `<div class="log-box"><strong>${esc(x.from)}</strong> &middot; ${esc(x.subject)}<div style="color:var(--text-sec);margin-top:4px;">${esc(x.snippet)}</div></div>`).join('') : ''}
+    `;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Run Inbox Audit';
+  }
+}
+
+// Drag visual highlight
+const dz = document.getElementById('dz');
+['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+['dragleave','drop'].forEach(ev => dz.addEventListener(ev, () => dz.classList.remove('drag')));
+
+(async () => { await refreshState(); await loadModels(false); })();
+</script>
+</body>
+</html>

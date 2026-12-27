@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Setup Guide — OutreachOS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #09090b; --card: #131316; --border: rgba(255,255,255,0.08); --text: #fafafa;
+    --sec: #a1a1aa; --dim: #71717a; --emerald: #10b981; --amber: #f59e0b; --violet: #c4b5fd;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(60% 35% at 50% -10%, rgba(139,92,246,0.12), transparent 70%);
+  }
+  .wrap { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 28px 18px 80px; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+  .back {
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
+    background: #fafafa; color: #09090b; text-decoration: none; font-weight: 600; font-size: 13px;
+  }
+  .back:hover { background: #e4e4e7; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
+  .sub { font-size: 13px; color: var(--sec); margin-top: 2px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 22px; margin-bottom: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+  h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+  .step-num {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+    background: rgba(255,255,255,0.08); font-size: 12px; font-family: 'JetBrains Mono', monospace; color: #fff; flex-shrink: 0;
+  }
+  .steps { display: flex; flex-direction: column; gap: 11px; margin: 12px 0; }
+  .step { display: flex; gap: 12px; align-items: flex-start; font-size: 13.5px; color: #e4e4e7; }
+  code {
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #09090b;
+    border: 1px solid var(--border); color: #6ee7b7; padding: 2px 6px; border-radius: 5px;
+  }
+  a.ext { color: var(--violet); font-weight: 500; text-decoration: none; border-bottom: 1px dashed rgba(196,181,253,0.4); }
+  a.ext:hover { color: #fff; border-bottom-color: #fff; }
+  .callout { margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-size: 13px; }
+  .callout.ok { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.28); color: #a7f3d0; }
+  .callout.warn { background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.28); color: #fde68a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Setup Guide &mdash; OutreachOS</h1>
+      <div class="sub">Complete walkthrough for your 16-Character Gmail App Password &amp; Free Gemini API Key ($0)</div>
+    </div>
+    <a class="back" href="/">&larr; Back to App</a>
+  </div>
+
+  <div class="card">
+    <h2>1. Create Your 16-Character Gmail App Password (~60 Seconds)</h2>
+    <p style="font-size:13.5px;color:var(--sec);margin:0 0 12px;">
+      Google blocks normal Gmail login passwords for SMTP/IMAP apps. Creating an App Password gives this agent safe, revocable send access without exposing your account password.
+    </p>
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a> and sign into the Gmail account you want to apply from.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Under <strong>How you sign in to Google</strong>, ensure <strong>2-Step Verification</strong> is turned <strong>ON</strong> (mandatory before App Passwords appear).</div></div>
+      <div class="step"><span class="step-num">3</span><div>Visit <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> directly <em>(or type <code>App passwords</code> in the top Google Account search bar)</em>.</div></div>
+      <div class="step"><span class="step-num">4</span><div>Enter App name <code>JobAgent</code> and tap <strong>Create</strong>.</div></div>
+      <div class="step"><span class="step-num">5</span><div>Copy the <strong>16-character password</strong> shown in the popup (format: <code>abcd efgh ijkl mnop</code>).</div></div>
+      <div class="step"><span class="step-num">6</span><div>Return to <strong>OutreachOS &rarr; Setup</strong> and paste it into <strong>16-Char Gmail App Password</strong> (spaces are stripped automatically).</div></div>
+    </div>
+    <div class="callout warn">
+      <strong>Don't see "App Passwords"?</strong> Confirm 2-Step Verification is active on a personal <code>@gmail.com</code> address. Institutional/college Google Workspace accounts sometimes disable App Passwords at the admin level.
+    </div>
+    <div class="callout ok">
+      <strong>Privacy &amp; Control:</strong> Your App Password lives only in volatile browser-session RAM and can be revoked anytime in one click at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a>.
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. Get Your Free Gemini API Key (Optional &mdash; $0 Forever)</h2>
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> and sign in with Google.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Click <strong>Create API key</strong> &rarr; copy the key (starts with <code>AIza...</code> or <code>AQ...</code>).</div></div>
+      <div class="step"><span class="step-num">3</span><div>Paste it in <strong>Setup</strong> &rarr; click <strong>Save Settings</strong> &rarr; tap the <strong>Refresh</strong> icon next to the Gemini Model dropdown to load every live model enabled on your key.</div></div>
+    </div>
+    <div class="callout ok">
+      <strong>Guaranteed $0:</strong> Never attach a billing card in Google Cloud. Free-tier keys simply pause if you ever hit a daily free cap. Leaving the key blank also works in full <strong>Zero-API-Key Mode</strong>!
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Recommended Safe Outreach Workflow</h2>
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><div>Upload your unaltered <strong>CV PDF</strong> and save your Gmail App Password.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Run <strong>Step 3: Sample Email Delivery Test</strong> (send 5 test emails to your own secondary Gmail) to confirm formatting &amp; PDF attachment delivery.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Keep your <strong>Daily Send Cap</strong> at <code>20</code> (default) or up to <code>40</code> max — never exceed 40/day on a personal Gmail account to avoid temporary 24h spam throttles.</div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
