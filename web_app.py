@@ -322,7 +322,7 @@ def list_available_models(
                 actions = getattr(m, "supported_actions", None) or []
                 if not name.startswith("gemini-"):
                     continue
-                if any(bad in name for bad in ("embedding", "imagen", "veo", "tts", "audio", "live", "aqa")):
+                if any(bad in name for bad in ("embedding", "imagen", "-image", "nano-banana", "veo", "tts", "audio", "live", "aqa")):
                     continue
                 if actions and "generateContent" not in actions:
                     continue
