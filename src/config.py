@@ -54,11 +54,9 @@ class Settings:
     gemini_extraction_model: str = "gemini-3.5-flash-lite"
     gemini_drafting_model: str = "gemini-3.5-flash-lite"
 
-    # Gmail SMTP (local PC / Termux) or Free HTTPS Relay (Render Free Tier)
+    # Gmail SMTP (local PC / Termux fallback; Web Cloud uses Official Google OAuth 2.0)
     gmail_address: str = ""
     gmail_app_password: str = ""
-    gmail_relay_url: str = ""
-    gmail_relay_secret: str = ""
     sender_name: str = ""
 
     # CV attachment
@@ -96,18 +94,10 @@ class Settings:
         return bool(key) and "your_free_gemini_api_key" not in key.lower()
 
     @property
-    def has_gmail_relay(self) -> bool:
-        return self.gmail_relay_url.strip().startswith("https://script.google.com/")
-
-    @property
     def has_gmail_credentials(self) -> bool:
         addr = self.gmail_address.strip()
         pwd = self.gmail_app_password.strip()
         return bool(addr) and bool(pwd) and "xxxx" not in pwd.lower()
-
-    @property
-    def can_send_email(self) -> bool:
-        return self.has_gmail_relay or self.has_gmail_credentials
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -128,8 +118,6 @@ def load_settings(env_file: Path | None = None) -> Settings:
         gemini_drafting_model=os.getenv("GEMINI_DRAFTING_MODEL", "gemini-3.5-flash-lite").strip(),
         gmail_address=os.getenv("GMAIL_ADDRESS", "").strip(),
         gmail_app_password=os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", "").strip(),
-        gmail_relay_url=os.getenv("GMAIL_RELAY_URL", "").strip(),
-        gmail_relay_secret=os.getenv("GMAIL_RELAY_SECRET", "").strip(),
         sender_name=os.getenv("SENDER_NAME", "").strip(),
         cv_path=cv_path,
         daily_send_limit=_parse_int(os.getenv("DAILY_SEND_LIMIT"), 20),

@@ -10,7 +10,7 @@
 <style>
   :root {
     --bg: #09090b; --card: #131316; --border: rgba(255,255,255,0.08); --text: #fafafa;
-    --sec: #a1a1aa; --dim: #71717a; --emerald: #10b981; --amber: #f59e0b; --violet: #c4b5fd;
+    --sec: #a1a1aa; --dim: #71717a; --emerald: #10b981; --violet: #c4b5fd;
   }
   * { box-sizing: border-box; }
   body {
@@ -22,7 +22,7 @@
     content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
     background: radial-gradient(60% 35% at 50% -10%, rgba(16,185,129,0.11), transparent 70%);
   }
-  .wrap { position: relative; z-index: 1; max-width: 800px; margin: 0 auto; padding: 28px 18px 80px; }
+  .wrap { position: relative; z-index: 1; max-width: 780px; margin: 0 auto; padding: 28px 18px 80px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
   .back {
     display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 9px;
@@ -49,22 +49,20 @@
   code {
     font-family: 'JetBrains Mono', monospace; font-size: 12px; background: #09090b;
     border: 1px solid var(--border); color: #6ee7b7; padding: 2px 6px; border-radius: 5px;
+    word-break: break-all;
   }
-  pre {
-    position: relative; background: #09090b; border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 10px; padding: 14px; overflow-x: auto; font-family: 'JetBrains Mono', monospace;
-    font-size: 11.5px; line-height: 1.5; color: #e4e4e7; margin: 12px 0;
+  .copy-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: #09090b; border: 1px solid rgba(255,255,255,0.12); border-radius: 10px;
+    padding: 10px 12px; margin-top: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6ee7b7;
   }
   .copy-btn {
-    background: #fafafa; color: #09090b; border: none; border-radius: 8px;
-    padding: 7px 13px; font-size: 12px; font-weight: 600; cursor: pointer;
+    background: #fafafa; color: #09090b; border: none; border-radius: 7px;
+    padding: 5px 11px; font-size: 11.5px; font-weight: 600; cursor: pointer; flex-shrink: 0;
   }
-  .copy-btn:hover { background: #e4e4e7; }
   a.ext { color: var(--violet); font-weight: 500; text-decoration: none; border-bottom: 1px dashed rgba(196,181,253,0.4); }
   a.ext:hover { color: #fff; border-bottom-color: #fff; }
-  .callout { margin-top: 12px; padding: 12px 14px; border-radius: 10px; font-size: 13px; }
-  .callout.ok { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.28); color: #a7f3d0; }
-  .callout.warn { background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.28); color: #fde68a; }
+  .callout { margin-top: 12px; padding: 11px 14px; border-radius: 10px; font-size: 12.5px; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.28); color: #a7f3d0; }
 </style>
 </head>
 <body>
@@ -72,105 +70,62 @@
   <div class="top">
     <div>
       <h1>Setup Guide &mdash; OutreachOS</h1>
-      <div class="sub">Zero-cost Gmail HTTPS Relay (works on Render Free!) + 16-Char App Password (Local PC / Termux)</div>
+      <div class="sub">Zero-password Official Google OAuth ($0, works on Render Free over HTTPS Port 443)</div>
     </div>
     <a class="back" href="/">&larr; Back to App</a>
   </div>
 
-  <!-- METHOD A: CLOUD HTTPS RELAY -->
+  <!-- FOR APP OWNER (1-TIME 2-MIN SETUP) -->
   <div class="card" style="border-color:rgba(16,185,129,0.32);">
-    <h2>1. Cloud Mode (Render Free Web App) &mdash; 60-Second Free Gmail HTTPS Relay <span class="badge">RECOMMENDED ON WEB</span></h2>
-    <p style="font-size:13.5px;color:var(--sec);margin:0 0 12px;">
-      Free cloud hosts like Render block outbound SMTP ports (<code>465/587</code>), causing <code>[Errno 101] Network is unreachable</code>.
-      Deploying this tiny <strong>$0 Google Apps Script</strong> on your own Gmail account sends directly from your Gmail over <strong>HTTPS Port 443</strong> (no credit card, no App Password needed, unaltered PDF CV attached!).
+    <h2>1. App Owner Setup (One-Time, 2 Min, $0) &mdash; Enable "Continue with Google" <span class="badge">RECOMMENDED</span></h2>
+    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
+      Once you add two free Google OAuth keys in Render, <strong>no user ever has to type a password or create an App Password</strong> &mdash; everyone just clicks <strong>Continue with Google</strong> and sends emails over HTTPS Port 443 (100% immune to Render's SMTP port block!).
     </p>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://script.new" target="_blank">script.new</a> (logged into the Gmail account you want to send from).</div></div>
-      <div class="step"><span class="step-num">2</span><div>Delete the default <code>myFunction()</code> code, click <strong>Copy Script</strong> below, and paste it in. Change <code>MY_SECRET_123</code> to any secret password you choose.</div></div>
-      <div class="step"><span class="step-num">3</span><div>Click <strong>Deploy &rarr; New deployment</strong> &rarr; click the gear icon &rarr; choose <strong>Web app</strong>.</div></div>
-      <div class="step"><span class="step-num">4</span><div>Set <strong>Execute as:</strong> <code>Me</code> and <strong>Who has access:</strong> <code>Anyone</code> &rarr; click <strong>Deploy</strong> &rarr; Authorize your own Gmail access (click <em>Advanced &rarr; Go to Untitled project (unsafe) &rarr; Allow</em>).</div></div>
-      <div class="step"><span class="step-num">5</span><div>Copy the <strong>Web app URL</strong> (ends in <code>/exec</code>) and paste both the URL and your Secret Token into <strong>OutreachOS &rarr; Setup &rarr; Cloud HTTPS Relay</strong>!</div></div>
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://console.cloud.google.com/" target="_blank">console.cloud.google.com</a> (no credit card needed) &rarr; click <strong>New Project</strong> (e.g. <code>OutreachOS</code>).</div></div>
+      <div class="step"><span class="step-num">2</span><div>Go to <strong>APIs &amp; Services &rarr; Library</strong> &rarr; search <strong>Gmail API</strong> &rarr; click <strong>Enable</strong>.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Go to <strong>Google Auth Platform (OAuth consent screen) &rarr; Get Started</strong> &rarr; choose <strong>External</strong> &rarr; under <strong>Audience &rarr; Test users</strong>, add your Gmail (plus up to 100 testers immediately for free; when ready for unlimited public users, click <em>Publish</em> &mdash; <code>gmail.send</code> is a Sensitive scope with <strong>$0 verification fee</strong>).</div></div>
+      <div class="step"><span class="step-num">4</span><div>Go to <strong>Clients &rarr; Create Client &rarr; Web application</strong> &rarr; paste this exact <strong>Authorized redirect URI</strong>:
+        <div class="copy-row">
+          <span id="cbUri"></span>
+          <button class="copy-btn" onclick="copyCb(this)">Copy URI</button>
+        </div>
+      </div></div>
+      <div class="step"><span class="step-num">5</span><div>Copy the <strong>Client ID</strong> and <strong>Client Secret</strong> &rarr; open your Render Dashboard &rarr; <strong>Environment</strong> &rarr; add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> &rarr; click <strong>Save Changes</strong>!</div></div>
     </div>
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
-      <strong style="font-size:12.5px;color:#6ee7b7;">Google Apps Script Code (Send + Bounce Audit over HTTPS 443):</strong>
-      <button class="copy-btn" onclick="copyScript(this)">Copy Script</button>
-    </div>
-    <pre id="appsScriptCode">const SECRET = "MY_SECRET_123"; // Change this to your own private secret token
-
-function doPost(e) {
-  try {
-    const req = JSON.parse(e.postData.contents || "{}");
-    if (!req.secret || req.secret !== SECRET) {
-      return jsonOut({ ok: false, error: "Invalid secret token" });
-    }
-
-    if (req.action === "audit") {
-      const days = Math.min(Math.max(parseInt(req.daysBack || 14, 10), 1), 30);
-      const sentSet = new Set((req.sentEmails || []).map(x => String(x).toLowerCase()));
-      const bThreads = GmailApp.search(`newer_than:${days}d (from:mailer-daemon OR subject:"Delivery Status Notification" OR subject:undeliverable)`, 0, 40);
-      const bounces = [];
-      bThreads.forEach(t => {
-        const m = t.getMessages()[t.getMessageCount() - 1];
-        const body = m.getPlainBody() || "";
-        let hit = "unknown";
-        sentSet.forEach(em => { if (body.toLowerCase().includes(em)) hit = em; });
-        bounces.push({ email: hit, organization: hit, date: String(m.getDate()), reason: body.slice(0, 160).replace(/\s+/g, " ") });
-      });
-      const rThreads = GmailApp.search(`newer_than:${days}d -from:me -from:mailer-daemon (subject:application OR subject:interview OR subject:position)`, 0, 20);
-      const replies = rThreads.map(t => {
-        const m = t.getMessages()[t.getMessageCount() - 1];
-        return { from: m.getFrom(), subject: m.getSubject(), date: String(m.getDate()), snippet: (m.getPlainBody() || "").slice(0, 200).replace(/\s+/g, " ") };
-      });
-      return jsonOut({ ok: true, total_sent_tracked: sentSet.size, bounce_count: bounces.length, delivered_cleanly: Math.max(0, sentSet.size - bounces.length), bounces, replies });
-    }
-
-    // Default action: send email + unaltered PDF attachment directly from your Gmail
-    const opts = {};
-    if (req.senderName) opts.name = req.senderName;
-    if (req.attachmentBase64 && req.attachmentName) {
-      const bytes = Utilities.base64Decode(req.attachmentBase64);
-      opts.attachments = [Utilities.newBlob(bytes, "application/pdf", req.attachmentName)];
-    }
-    GmailApp.sendEmail(req.to, req.subject, req.body, opts);
-    return jsonOut({ ok: true, remainingDailyQuota: MailApp.getRemainingDailyQuota() });
-  } catch (err) {
-    return jsonOut({ ok: false, error: String(err) });
-  }
-}
-
-function jsonOut(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
-}</pre>
-  </div>
-
-  <!-- METHOD B: LOCAL SMTP -->
-  <div class="card">
-    <h2>2. Local Mode (Laptop / Samsung Termux) &mdash; 16-Character Gmail App Password</h2>
-    <p style="font-size:13.5px;color:var(--sec);margin:0 0 12px;">
-      Use this when running OutreachOS locally on your PC or Samsung Termux (where outbound SMTP port <code>465</code> is open):
-    </p>
-    <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a> and make sure <strong>2-Step Verification</strong> is turned <strong>ON</strong>.</div></div>
-      <div class="step"><span class="step-num">2</span><div>Visit <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> (or search <code>App passwords</code>).</div></div>
-      <div class="step"><span class="step-num">3</span><div>Type <code>JobAgent</code> &rarr; click <strong>Create</strong> &rarr; copy the 16-character password (<code>abcd efgh ijkl mnop</code>).</div></div>
-      <div class="step"><span class="step-num">4</span><div>Paste into <strong>OutreachOS &rarr; Setup &rarr; Direct Gmail SMTP</strong>.</div></div>
+    <div class="callout">
+      <strong>Why users trust this:</strong> Users log in on official <code>accounts.google.com</code>, OutreachOS only asks for <code>gmail.send</code> (cannot read their inbox!), and tokens live strictly in temporary session RAM.
     </div>
   </div>
 
-  <!-- GEMINI KEY -->
+  <!-- FOR OPTIONAL GEMINI KEY -->
   <div class="card">
-    <h2>3. Free Gemini API Key (Optional &mdash; $0 Forever)</h2>
+    <h2>2. Optional Free Gemini API Key (For AI Copilot &amp; Screenshot Vision)</h2>
     <div class="steps">
-      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> &rarr; click <strong>Create API key</strong> (do <strong>not</strong> attach a billing card).</div></div>
-      <div class="step"><span class="step-num">2</span><div>Paste in <strong>Setup</strong> &rarr; click <strong>Save Settings</strong> &rarr; click the <strong>Refresh</strong> icon next to the Gemini Model dropdown to pull live models.</div></div>
+      <div class="step"><span class="step-num">1</span><div>Open <a class="ext" href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> &rarr; click <strong>Create API key</strong> ($0 free tier, no card needed).</div></div>
+      <div class="step"><span class="step-num">2</span><div>Paste into <strong>Step 3</strong> of OutreachOS &rarr; click <strong>Save Settings</strong> &rarr; click Refresh next to the Gemini Model dropdown to pull live models.</div></div>
+    </div>
+  </div>
+
+  <!-- FOR LOCAL PC / TERMUX USERS ONLY -->
+  <div class="card" id="local-smtp">
+    <h2>3. Local PC / Samsung Termux Fallback (16-Char Gmail App Password)</h2>
+    <p style="font-size:13.5px;color:var(--sec);margin:0 0 10px;">
+      Only needed if you run OutreachOS offline on your own laptop or Samsung Termux without setting up Google OAuth:
+    </p>
+    <div class="steps">
+      <div class="step"><span class="step-num">1</span><div>Turn ON 2-Step Verification at <a class="ext" href="https://myaccount.google.com/security" target="_blank">myaccount.google.com/security</a>.</div></div>
+      <div class="step"><span class="step-num">2</span><div>Create an App Password named <code>JobAgent</code> at <a class="ext" href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a>.</div></div>
+      <div class="step"><span class="step-num">3</span><div>Expand <em>"Running locally on PC / Samsung Termux?"</em> under Step 1 and paste your Gmail + 16-character password.</div></div>
     </div>
   </div>
 </div>
 <script>
-function copyScript(btn) {
-  navigator.clipboard.writeText(document.getElementById('appsScriptCode').textContent).then(() => {
-    btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy Script', 2000);
+const uri = location.origin + '/auth/google/callback';
+document.getElementById('cbUri').textContent = uri;
+function copyCb(btn) {
+  navigator.clipboard.writeText(uri).then(() => {
+    btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy URI', 2000);
   });
 }
 </script>

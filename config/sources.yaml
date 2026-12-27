@@ -32,7 +32,7 @@ excluded_contacts:
   - asad ullah khan
   - asad khan amu
 
-# Candidate profile alignment keywords (grounded in Mohd_Faiz_Khan_CV_v2.pdf)
+# Candidate profile alignment keywords (grounded in your uploaded CV PDF)
 profile_keywords:
   core_domain:
     - bioinformatics

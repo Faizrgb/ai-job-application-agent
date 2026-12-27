@@ -407,12 +407,17 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         Setup Guide &nearr;
       </a>
+      <div style="display:flex;gap:10px;padding:6px 10px 0;font-size:11.5px;">
+        <a href="/privacy" target="_blank" style="color:var(--text-dim);text-decoration:none;">Privacy</a>
+        <span style="color:#3f3f46;">&middot;</span>
+        <a href="/terms" target="_blank" style="color:var(--text-dim);text-decoration:none;">Terms</a>
+      </div>
     </div>
 
     <div class="sidebar-status">
+      <div class="st-row"><span><span class="dot off" id="dotMail"></span>Gmail</span><span id="lblMail">Sign In</span></div>
       <div class="st-row"><span><span class="dot off" id="dotCv"></span>CV PDF</span><span id="lblCv" style="color:var(--text);">Missing</span></div>
       <div class="st-row"><span><span class="dot off" id="dotGem"></span>Gemini AI</span><span id="lblGem">Zero-Key</span></div>
-      <div class="st-row"><span><span class="dot off" id="dotMail"></span>Gmail SMTP</span><span id="lblMail">Not Set</span></div>
       <div class="st-row"><span><span class="dot warn" id="dotMode"></span>Mode</span><span id="lblMode">Dry-Run</span></div>
       <div style="margin-top:4px;">
         <div class="st-row" style="font-size:11px;"><span>Daily Quota</span><span class="mono" id="lblQuota">0 / 20</span></div>
@@ -429,19 +434,83 @@
       <div class="page-head">
         <div>
           <h1 class="page-title">Workspace Setup</h1>
-          <p class="page-desc">Bring your own CV, free Gemini key, and Gmail App Password. Session-isolated in RAM &mdash; never shared.</p>
+          <p class="page-desc">Sign in with official Google OAuth (zero passwords), upload your CV PDF, and start tailored outreach.</p>
         </div>
         <a class="btn" href="/guide" target="_blank">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Gmail &amp; Key Guide &nearr;
+          Setup Guide &nearr;
         </a>
       </div>
 
-      <!-- STEP A: CV -->
+      <!-- STEP 1: OFFICIAL GOOGLE SIGN-IN (ZERO PASSWORDS!) -->
+      <div class="card" id="googleAuthCard">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">1. Connect Gmail &mdash; Zero Passwords</h2>
+            <p class="card-sub">Authenticate directly on <code>accounts.google.com</code>. Send-only permission &mdash; OutreachOS never sees your password and cannot read your inbox.</p>
+          </div>
+          <span class="pill" id="gmailStatusPill">Not Connected</span>
+        </div>
+
+        <!-- Logged-out state -->
+        <div id="googleLoggedOut">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+            <a class="btn" id="btnGoogleLogin" href="/auth/google/login" style="background:#ffffff;color:#09090b;border-color:#e4e4e7;font-weight:600;padding:10px 18px;font-size:13.5px;box-shadow:0 2px 14px rgba(255,255,255,0.12);">
+              <svg width="18" height="18" viewBox="0 0 48 48" style="flex-shrink:0;"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+              Continue with Google
+            </a>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <span class="pill ok">No Password Needed</span>
+              <span class="pill">Send-Only Scope</span>
+              <span class="pill">HTTPS Port 443</span>
+            </div>
+          </div>
+          <div id="oauthSetupBanner" style="display:none;margin-top:12px;padding:11px 14px;border-radius:10px;background:var(--amber-bg);border:1px solid var(--amber-bd);color:#fde68a;font-size:12.5px;">
+            <strong>App Owner 2-Min Setup Needed ($0):</strong> Add your free <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in Render Environment Variables to activate 1-click Google Sign-In. <a href="/guide" target="_blank" style="color:#fff;font-weight:600;text-decoration:underline;">Open 2-Min Setup Guide &nearr;</a>
+          </div>
+        </div>
+
+        <!-- Logged-in state -->
+        <div id="googleLoggedIn" style="display:none;padding:12px 14px;border-radius:11px;background:var(--emerald-bg);border:1px solid var(--emerald-bd);align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <div style="display:flex;align-items:center;gap:11px;">
+            <img id="gAvatar" src="" alt="" style="width:36px;height:36px;border-radius:999px;border:1px solid rgba(255,255,255,0.2);display:none;" />
+            <div>
+              <div style="font-weight:600;color:#fff;font-size:13.5px;" id="gName"></div>
+              <div style="font-size:12px;color:#a7f3d0;font-family:var(--mono);" id="gEmail"></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-danger" onclick="logoutGoogle()">Sign Out</button>
+        </div>
+
+        <!-- Hidden Local-Only Fallback (keeps web users free of suspicious password boxes) -->
+        <details id="localSmtpBox" style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px;">
+          <summary style="cursor:pointer;font-size:12px;color:var(--text-dim);">Running locally on PC / Samsung Termux? Optional Direct SMTP Fallback</summary>
+          <div class="grid2" style="margin-top:10px;">
+            <div class="field">
+              <label for="gmailAddr">Gmail Address (Local Only)</label>
+              <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="gmailPass">16-Char Gmail App Password (Local Only)</label>
+                <a class="field-link" href="/guide#local-smtp" target="_blank">Guide &nearr;</a>
+              </div>
+              <div class="input-wrap">
+                <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
+                <button type="button" class="eye-btn" onclick="toggleVis('gmailPass')" title="Show/Hide">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- STEP 2: CV -->
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">1. Source-of-Truth CV (PDF)</h2>
+            <h2 class="card-title">2. Source-of-Truth CV (PDF)</h2>
             <p class="card-sub">Parsed read-only for tailored drafting and attached completely unaltered to every application.</p>
           </div>
           <span class="pill" id="cvStatusPill">Not Uploaded</span>
@@ -463,32 +532,21 @@
         </div>
       </div>
 
-      <!-- STEP B: CREDENTIALS -->
+      <!-- STEP 3: AI MODEL & SAFETY LIMITS -->
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">2. Credentials &amp; AI Model</h2>
-            <p class="card-sub">Stored only in temporary memory for your browser session.</p>
+            <h2 class="card-title">3. AI Model &amp; Safety Controls</h2>
+            <p class="card-sub">Works in Zero-Key mode out of the box, or paste your own free Gemini key for AI Copilot + Vision.</p>
           </div>
           <span class="pill violet">$0 Free Tier Ready</span>
-        </div>
-
-        <div class="field" style="margin-bottom:14px;">
-          <div class="field-head">
-            <label>Email Delivery Transport</label>
-            <a class="field-link" href="/guide" target="_blank">60-sec HTTPS Relay setup &nearr;</a>
-          </div>
-          <div class="seg" id="transportSeg" style="width:100%;">
-            <button type="button" class="seg-btn active" style="flex:1;" id="btnModeRelay" onclick="setTransport('relay')">Cloud HTTPS Relay (Render Free &middot; Port 443)</button>
-            <button type="button" class="seg-btn" style="flex:1;" id="btnModeSmtp" onclick="setTransport('smtp')">Direct Gmail SMTP (Local PC / Termux)</button>
-          </div>
         </div>
 
         <div class="grid2">
           <div class="field">
             <div class="field-head">
               <label for="geminiKey">Gemini API Key (Optional)</label>
-              <a class="field-link" href="/guide" target="_blank">Get free key &nearr;</a>
+              <a class="field-link" href="https://aistudio.google.com/apikey" target="_blank">Get free key &nearr;</a>
             </div>
             <div class="input-wrap">
               <input type="password" id="geminiKey" placeholder="AIza... (blank = Zero-Key mode)" autocomplete="off" />
@@ -511,47 +569,9 @@
             </div>
           </div>
 
-          <!-- HTTPS RELAY FIELDS (Works on Render Free!) -->
-          <div class="field relay-field">
-            <div class="field-head">
-              <label for="relayUrl">Google Apps Script Relay URL (Port 443)</label>
-              <a class="field-link" href="/guide" target="_blank">Copy 60s script &nearr;</a>
-            </div>
-            <input type="text" id="relayUrl" placeholder="https://script.google.com/macros/s/.../exec" />
-          </div>
-
-          <div class="field relay-field">
-            <label for="relaySecret">Your Relay Secret Token</label>
-            <div class="input-wrap">
-              <input type="password" id="relaySecret" placeholder="Exact SECRET you set in Apps Script" autocomplete="off" />
-              <button type="button" class="eye-btn" onclick="toggleVis('relaySecret')" title="Show/Hide">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <!-- DIRECT SMTP FIELDS (For Local PC / Samsung Termux) -->
-          <div class="field smtp-field" style="display:none;">
-            <label for="gmailAddr">Gmail Address</label>
-            <input type="email" id="gmailAddr" placeholder="you@gmail.com" />
-          </div>
-
-          <div class="field smtp-field" style="display:none;">
-            <div class="field-head">
-              <label for="gmailPass">16-Char Gmail App Password</label>
-              <a class="field-link" href="/guide" target="_blank">How to create &nearr;</a>
-            </div>
-            <div class="input-wrap">
-              <input type="password" id="gmailPass" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" />
-              <button type="button" class="eye-btn" onclick="toggleVis('gmailPass')" title="Show/Hide">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-          </div>
-
           <div class="field">
             <label for="senderName">Sender Display Name</label>
-            <input type="text" id="senderName" placeholder="Auto-filled from uploaded CV" />
+            <input type="text" id="senderName" placeholder="Auto-filled from Google or CV" />
           </div>
 
           <div class="field">
@@ -583,11 +603,11 @@
         </div>
       </div>
 
-      <!-- STEP C: SAMPLE TEST SENDER -->
+      <!-- STEP 4: SAMPLE TEST SENDER -->
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">3. Sample Email Delivery Test</h2>
+            <h2 class="card-title">4. Sample Email Delivery Test</h2>
             <p class="card-sub">Enter a Job Title / Topic and test email &mdash; the agent drafts real CV-tailored emails for that role, attaches your unaltered CV PDF automatically, and sends 1&ndash;10 samples.</p>
           </div>
           <span class="pill">Safe Sandbox Test</span>
@@ -858,17 +878,15 @@ function setTestCount(v, el) {
   document.querySelectorAll('#testCountSeg .seg-btn').forEach(b => b.classList.toggle('active', b === el));
 }
 
-function setTransport(mode) {
-  const isRelay = mode === 'relay';
-  document.getElementById('btnModeRelay').classList.toggle('active', isRelay);
-  document.getElementById('btnModeSmtp').classList.toggle('active', !isRelay);
-  document.querySelectorAll('.relay-field').forEach(el => el.style.display = isRelay ? 'flex' : 'none');
-  document.querySelectorAll('.smtp-field').forEach(el => el.style.display = isRelay ? 'none' : 'flex');
-}
-
 function toggleAddDrawer() {
   const d = document.getElementById('addDrawer');
   d.style.display = d.style.display === 'none' ? 'block' : 'none';
+}
+
+async function logoutGoogle() {
+  await fetch('/auth/logout', {method: 'POST'});
+  toast('Signed out from Google cleanly');
+  await refreshState();
 }
 
 async function loadModels(showMsg = false) {
@@ -887,15 +905,39 @@ async function refreshState() {
   document.getElementById('lblCv').textContent = s.cv_uploaded ? 'Ready' : 'Missing';
   document.getElementById('dotGem').className = 'dot ' + (s.has_gemini_key ? 'ok' : 'off');
   document.getElementById('lblGem').textContent = s.has_gemini_key ? 'Connected' : 'Zero-Key';
-  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'off');
-  document.getElementById('lblMail').textContent = s.has_gmail_relay ? 'HTTPS Relay' : (s.has_gmail_smtp ? 'SMTP Ready' : 'Not Set');
-  if (s.gmail_relay_url) document.getElementById('relayUrl').value = s.gmail_relay_url;
-  if (s.local_mode && !s.has_gmail_relay) setTransport('smtp');
+  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'warn');
+  document.getElementById('lblMail').textContent = s.google_connected ? 'Google OAuth' : (s.has_gmail_smtp ? 'Local SMTP' : 'Sign In');
   document.getElementById('dotMode').className = 'dot ' + (s.dry_run ? 'warn' : 'ok');
-  document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live SMTP';
+  document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live Send';
   document.getElementById('lblQuota').textContent = `${s.sent_today} / ${s.daily_send_limit}`;
   document.getElementById('quotaFill').style.width = Math.min(100, Math.round((s.sent_today / Math.max(1, s.daily_send_limit)) * 100)) + '%';
   document.getElementById('navJobCount').textContent = s.total_jobs;
+
+  // Step 1: Google OAuth UI state
+  const gPill = document.getElementById('gmailStatusPill');
+  const gOut = document.getElementById('googleLoggedOut');
+  const gIn = document.getElementById('googleLoggedIn');
+  const setupBanner = document.getElementById('oauthSetupBanner');
+  if (s.google_connected) {
+    gPill.className = 'pill ok'; gPill.textContent = 'Connected via Google';
+    gOut.style.display = 'none';
+    gIn.style.display = 'flex';
+    document.getElementById('gName').textContent = s.google_name || 'Google Account';
+    document.getElementById('gEmail').textContent = s.google_email || s.gmail_address;
+    const av = document.getElementById('gAvatar');
+    if (s.google_picture) { av.src = s.google_picture; av.style.display = 'block'; } else { av.style.display = 'none'; }
+  } else if (s.has_gmail_smtp) {
+    gPill.className = 'pill ok'; gPill.textContent = 'Local SMTP Ready';
+    gOut.style.display = 'block'; gIn.style.display = 'none';
+    setupBanner.style.display = 'none';
+  } else {
+    gPill.className = 'pill warn'; gPill.textContent = 'Not Connected';
+    gOut.style.display = 'block'; gIn.style.display = 'none';
+    setupBanner.style.display = s.google_oauth_configured ? 'none' : 'block';
+  }
+  if (s.local_mode && !s.google_connected) {
+    document.getElementById('localSmtpBox').open = true;
+  }
 
   // Mobile header
   document.getElementById('mSubStatus').textContent = s.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
@@ -905,7 +947,7 @@ async function refreshState() {
   document.getElementById('dryRun').checked = s.dry_run;
   document.getElementById('dailyCap').value = s.daily_send_limit;
   document.getElementById('dailyCapRange').value = s.daily_send_limit;
-  if (s.gmail_address) document.getElementById('gmailAddr').value = s.gmail_address;
+  if (s.gmail_address && !s.google_connected) document.getElementById('gmailAddr').value = s.gmail_address;
   if (s.sender_name) document.getElementById('senderName').value = s.sender_name;
 
   const cvPill = document.getElementById('cvStatusPill');
@@ -940,8 +982,6 @@ async function saveSetup() {
     gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
     gmail_address: document.getElementById('gmailAddr').value.trim(),
     gmail_app_password: document.getElementById('gmailPass').value.trim(),
-    gmail_relay_url: document.getElementById('relayUrl').value.trim(),
-    gmail_relay_secret: document.getElementById('relaySecret').value.trim(),
     sender_name: document.getElementById('senderName').value.trim(),
     daily_send_limit: capVal,
     dry_run: document.getElementById('dryRun').checked,
@@ -951,7 +991,6 @@ async function saveSetup() {
   if (!r.ok) return toast(d.detail || 'Save failed');
   document.getElementById('geminiKey').value = '';
   document.getElementById('gmailPass').value = '';
-  document.getElementById('relaySecret').value = '';
   toast('Settings saved securely in session RAM');
   await refreshState();
   if (rawGem) await loadModels(true);
@@ -966,7 +1005,7 @@ async function runSampleTest() {
   const btn = document.getElementById('btnTestSend');
   const out = document.getElementById('testOut');
   btn.disabled = true; btn.textContent = `Drafting & sending ${testCountVal} sample(s)...`;
-  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting ${testCountVal} role-tailored email(s) for <strong>${esc(topic)}</strong> and sending via single SMTP session...</div>`;
+  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting ${testCountVal} role-tailored email(s) for <strong>${esc(topic)}</strong> and sending over HTTPS via Gmail API...</div>`;
   try {
     const r = await fetch('/api/test-send', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1208,12 +1247,16 @@ async function sendSelected() {
 async function runAudit() {
   const btn = document.getElementById('btnAudit');
   const out = document.getElementById('auditOut');
-  btn.disabled = true; btn.textContent = 'Scanning...';
-  out.textContent = 'Scanning All Mail, Spam & Trash (read-only)...';
+  btn.disabled = true; btn.textContent = 'Checking...';
+  out.textContent = 'Checking delivery status...';
   try {
     const r = await fetch('/api/gmail-audit', {method: 'POST'});
     const d = await r.json();
     if (!r.ok) { out.innerHTML = `<span style="color:#fda4af;">${esc(d.detail || 'Audit failed')}</span>`; return; }
+    if (d.mode === 'send_only_privacy') {
+      out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);color:#a7f3d0;"><strong>Send-Only Privacy Active (${d.total_sent_tracked} sent tracked):</strong> ${esc(d.note)}</div>`;
+      return;
+    }
     out.innerHTML = `
       <div class="kpi-grid" style="margin-top:6px;">
         <div class="kpi"><div class="kpi-val">${d.total_sent_tracked}</div><div class="kpi-lbl">Tracked Sent</div></div>
@@ -1234,7 +1277,21 @@ const dz = document.getElementById('dz');
 ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
 ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, () => dz.classList.remove('drag')));
 
-(async () => { await refreshState(); await loadModels(false); })();
+(async () => {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('connected') === '1') {
+    toast('Connected to Gmail via Official Google OAuth!');
+    history.replaceState({}, '', '/');
+  } else if (qs.get('oauth_setup') === '1') {
+    toast('Owner setup needed: add GOOGLE_CLIENT_ID & SECRET in Render (see Setup Guide)');
+    history.replaceState({}, '', '/');
+  } else if (qs.get('oauth_error')) {
+    toast('Google Sign-In cancelled or failed: ' + qs.get('oauth_error'));
+    history.replaceState({}, '', '/');
+  }
+  await refreshState();
+  await loadModels(false);
+})();
 </script>
 </body>
 </html>
