@@ -238,6 +238,15 @@ def test_web_app_endpoints_and_stateless_vercel_flow(tmp_path: Path) -> None:
     assert r_chat.status_code == 200
     assert "Zero-API-Key Mode" in r_chat.json()["reply"]
 
+    # Verify Vercel rewrite path restoration (GET / and POST /api/parse-cv via /api/index?__vpath=...)
+    r_vhome = client.get("/api/index?__vpath=/")
+    assert r_vhome.status_code == 200 and "OutreachOS" in r_vhome.text
+    r_vguide = client.get("/api/index?__vpath=/guide")
+    assert r_vguide.status_code == 200 and "aistudio.google.com" in r_vguide.text
+    with cv_path.open("rb") as f:
+        r_vup = client.post("/api/index?__vpath=/api/parse-cv", files={"file": ("Aarav_CV.pdf", f, "application/pdf")})
+    assert r_vup.status_code == 200 and "Aarav Sharma" in r_vup.json()["cv_summary"]["full_name"]
+
     # Stateless exports (PDF, DOCX, XLSX)
     sample_jobs = [
         {

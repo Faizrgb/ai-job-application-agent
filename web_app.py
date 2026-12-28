@@ -205,8 +205,6 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/", response_class=HTMLResponse)
-@app.get("/api/index", response_class=HTMLResponse)
-@app.get("/api/index.py", response_class=HTMLResponse)
 def index() -> str:
     return _load_template("index.html")
 
