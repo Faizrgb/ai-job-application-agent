@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
@@ -147,6 +149,7 @@ def _format_smtp_error(exc: Exception) -> str:
 
 
 app = FastAPI(title="OutreachOS — AI Job Application Agent", version="3.0.0")
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.middleware("http")
@@ -474,8 +477,6 @@ async def chat_endpoint(
             cv_dict = json.loads(cv_profile_json or "{}")
         except Exception:
             cv_dict = {}
-        if cv_dict and cv_dict.get("full_name"):
-            st.cv_cache_path.write_text(json.dumps({"sha256": "stateless", "profile": cv_dict}), encoding="utf-8")
 
         store = ApplicationStore(st.db_path)
         try:
@@ -525,7 +526,14 @@ async def chat_endpoint(
         if cv_dict and cv_dict.get("full_name"):
             engine._hydrated_cv_profile = _profile_from_dict(cv_dict)
         is_voice = voice_mode.strip().lower() in ("1", "true", "yes")
-        reply = engine.chat(message, history[-16:], image_bytes=img_bytes, image_mime=img_mime, voice_mode=is_voice)
+        reply = await run_in_threadpool(
+            engine.chat,
+            message,
+            history[-16:],
+            image_bytes=img_bytes,
+            image_mime=img_mime,
+            voice_mode=is_voice,
+        )
 
         # Collect any brand-new verified opportunities added by Copilot tools
         added_jobs: list[dict[str, Any]] = []

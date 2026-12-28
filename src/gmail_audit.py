@@ -138,7 +138,8 @@ def audit_gmail_inbox(
                     )
                 )
                 if is_bounce:
-                    hits = [em for em in sent_by_email if em in body.lower() or em in low_s]
+                    body_low = body.lower()
+                    hits = [em for em in sent_by_email if em in body_low or em in low_s]
                     m_diag = re.search(
                         r"(550[^\r\n]*|554[^\r\n]*|Address not found[^\r\n]*|Message blocked[^\r\n]*|Delivery incomplete[^\r\n]*|User unknown[^\r\n]*|Hop count exceeded[^\r\n]*)",
                         body,

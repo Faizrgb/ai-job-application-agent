@@ -6,19 +6,6 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.oxml import parse_xml
-from docx.oxml.ns import nsdecls
-from docx.shared import Inches, Pt, RGBColor
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
-
 from src.models import OpportunityRecord
 
 
@@ -33,6 +20,9 @@ def _esc(val: str | None) -> str:
 
 
 def export_excel(records: list[OpportunityRecord], out_path: Path) -> Path:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb = Workbook()
     headers = [
@@ -89,6 +79,12 @@ def export_excel(records: list[OpportunityRecord], out_path: Path) -> Path:
 
 
 def export_docx(records: list[OpportunityRecord], out_path: Path, candidate_name: str = "Candidate") -> Path:
+    from docx import Document
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    from docx.shared import Inches, Pt, RGBColor
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc = Document()
     for sec in doc.sections:
@@ -141,6 +137,12 @@ def export_docx(records: list[OpportunityRecord], out_path: Path, candidate_name
 
 
 def export_pdf(records: list[OpportunityRecord], out_path: Path, candidate_name: str = "Candidate") -> Path:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     doc = SimpleDocTemplate(
         str(out_path), pagesize=A4, leftMargin=10 * mm, rightMargin=10 * mm, topMargin=12 * mm, bottomMargin=12 * mm,

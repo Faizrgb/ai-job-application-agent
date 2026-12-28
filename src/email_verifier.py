@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-import smtplib
-import socket
 from dataclasses import dataclass
+from functools import lru_cache
 
 import dns.resolver
 
@@ -99,16 +98,24 @@ def extract_emails_from_text(text: str) -> list[str]:
     return found
 
 
-def resolve_mx(domain: str, timeout: float = 4.0) -> list[str]:
+@lru_cache(maxsize=256)
+def _resolve_mx_cached(domain: str, timeout: float = 4.0) -> tuple[str, ...]:
     resolver = dns.resolver.Resolver(configure=False)
     resolver.nameservers = ["8.8.8.8", "1.1.1.1"]
     resolver.lifetime = timeout
     try:
         answers = resolver.resolve(domain, "MX")
         ordered = sorted(answers, key=lambda r: r.preference)
-        return [str(r.exchange).rstrip(".") for r in ordered]
+        return tuple(str(r.exchange).rstrip(".") for r in ordered)
     except Exception:
+        return ()
+
+
+def resolve_mx(domain: str, timeout: float = 4.0) -> list[str]:
+    clean = (domain or "").strip().lower()
+    if not clean:
         return []
+    return list(_resolve_mx_cached(clean, timeout))
 
 
 def verify_extracted_email(

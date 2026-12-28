@@ -16,7 +16,6 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from ddgs import DDGS
 
 from src.config import Settings
 from src.cv_parser import parse_cv
@@ -195,6 +194,8 @@ class AgentChatEngine:
 
     def _tool_search_web_jobs(self, query: str, max_results: int = 8) -> list[dict[str, Any]]:
         """Search public web pages using zero-cost DuckDuckGo and concurrently scan reachable pages for literal HR/recruiter emails."""
+        from ddgs import DDGS
+
         blocked = ("naukri.com", "indeed.com", "shine.com", "foundit.in", "linkedin.com/jobs/view")
         try:
             with DDGS() as ddgs:
@@ -208,27 +209,27 @@ class AgentChatEngine:
             if url and not any(b in url.lower() for b in blocked):
                 filtered.append(h)
 
-        def _inspect(h: dict[str, Any]) -> dict[str, Any]:
-            url = h.get("href") or h.get("url") or ""
-            snippet = h.get("body") or h.get("snippet") or ""
-            found_emails = list(extract_emails_from_text(snippet))
-            if not found_emails and _is_public_http_url(url):
-                try:
-                    with httpx.Client(timeout=4.0, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}) as cli:
-                        resp = cli.get(url)
+        with httpx.Client(timeout=4.0, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}) as shared_cli:
+            def _inspect(h: dict[str, Any]) -> dict[str, Any]:
+                url = h.get("href") or h.get("url") or ""
+                snippet = h.get("body") or h.get("snippet") or ""
+                found_emails = list(extract_emails_from_text(snippet))
+                if not found_emails and _is_public_http_url(url):
+                    try:
+                        resp = shared_cli.get(url)
                         if resp.status_code == 200:
                             found_emails = extract_emails_from_text(resp.text[:80000])[:3]
-                except Exception:
-                    pass
-            return {
-                "title": (h.get("title") or "")[:100],
-                "url": url,
-                "snippet": snippet[:220],
-                "literal_emails_found": found_emails,
-            }
+                    except Exception:
+                        pass
+                return {
+                    "title": (h.get("title") or "")[:100],
+                    "url": url,
+                    "snippet": snippet[:220],
+                    "literal_emails_found": found_emails,
+                }
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-            return list(ex.map(_inspect, filtered))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+                return list(ex.map(_inspect, filtered))
 
     def _tool_draft_emails_for_ids(self, job_ids: list[int]) -> dict[str, Any]:
         """Generate CV-grounded personalized email drafts for the given job IDs (does NOT send yet)."""
@@ -371,5 +372,9 @@ class AgentChatEngine:
                 return (response.text or "").strip() or "Done — check the Jobs tab for the updated list."
             except Exception as exc:
                 last_err = exc
+                err_low = str(exc).lower()
+                # Fail fast on bad/unauthorized API keys instead of wasting 3 model calls
+                if any(k in err_low for k in ("401", "403", "api_key_invalid", "invalid api key", "permission_denied")):
+                    break
                 continue
         return f"Gemini API error (check your API key or model selection in Setup): {last_err}"
