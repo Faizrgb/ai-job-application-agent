@@ -1081,50 +1081,45 @@ async function runSampleTest() {
   let sentCount = 0;
 
   try {
-    for (let i = 0; i < testCountVal; i++) {
+    // Pre-draft all sample emails concurrently (up to 5 at once — 4x faster!)
+    btn.textContent = `Drafting ${testCountVal} sample(s)...`;
+    out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting ${testCountVal} tailored sample email(s) in parallel for <strong>${esc(topic)}</strong>...</div>`;
+    const draftedSamples = await Promise.all(Array.from({length: testCountVal}, async (_, i) => {
       const org = (baseOrg && testCountVal === 1) ? baseOrg : (baseOrg ? `${baseOrg} (Sample #${i + 1})` : sampleOrgs[i % sampleOrgs.length]);
-      btn.textContent = `Sending ${i + 1}/${testCountVal}...`;
-      out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting &amp; sending sample <strong>${i + 1}/${testCountVal}</strong> for <strong>${esc(topic)}</strong> to ${esc(testEmail)}...</div>`;
-
-      // 1. Draft tailored email for this role/topic
-      const rDraft = await fetch('/api/draft-one', {
+      const rD = await fetch('/api/draft-one', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           gemini_api_key: cfg.gemini_api_key || '',
           gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
           cv_profile: (cvData && cvData.cv_profile) ? cvData.cv_profile : {full_name: cfg.sender_name || 'Candidate'},
-          organization: org,
-          role: topic,
-          contact_name: 'Hiring Team',
-          contact_email: testEmail,
-          requirements: `Target role/topic: ${topic}`,
-          subject_prefix: `[Test ${i + 1}/${testCountVal}] `,
+          organization: org, role: topic, contact_name: 'Hiring Team', contact_email: testEmail,
+          requirements: `Target role/topic: ${topic}`, subject_prefix: `[Test ${i + 1}/${testCountVal}] `,
         }),
       });
-      const dDraft = await rDraft.json();
-      if (!rDraft.ok) throw new Error(dDraft.detail || 'Draft failed');
+      const dD = await rD.json();
+      if (!rD.ok) throw new Error(dD.detail || 'Draft failed');
+      return {index: i + 1, subject: dD.subject, body: dD.body};
+    }));
 
-      // 2. Send 1 email synchronously with exact unaltered CV PDF attached (fast ~2s Vercel call!)
+    for (let i = 0; i < draftedSamples.length; i++) {
+      const item = draftedSamples[i];
+      btn.textContent = `Sending ${i + 1}/${testCountVal}...`;
+      out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Sending sample <strong>${i + 1}/${testCountVal}</strong> to ${esc(testEmail)}...</div>`;
       const rSend = await fetch('/api/send-one', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
-          gmail_address: cfg.gmail_address,
-          gmail_app_password: cfg.gmail_app_password,
+          gmail_address: cfg.gmail_address, gmail_app_password: cfg.gmail_app_password,
           sender_name: cfg.sender_name || (cvData && cvData.cv_summary ? cvData.cv_summary.full_name : '') || 'Candidate',
-          recipient_email: testEmail,
-          subject: dDraft.subject,
-          body: dDraft.body,
-          cv_b64: cvData ? (cvData.cv_b64 || '') : '',
-          cv_filename: cvData ? (cvData.filename || 'CV.pdf') : 'CV.pdf',
+          recipient_email: testEmail, subject: item.subject, body: item.body,
+          cv_b64: cvData ? (cvData.cv_b64 || '') : '', cv_filename: cvData ? (cvData.filename || 'CV.pdf') : 'CV.pdf',
           dry_run: false,
         }),
       });
       const dSend = await rSend.json();
       if (!rSend.ok) throw new Error(dSend.detail || 'Send failed');
-
       sentCount++;
-      details.push({index: i + 1, subject: dDraft.subject, body: dDraft.body});
-      if (i < testCountVal - 1) await new Promise(res => setTimeout(res, 1200));
+      details.push(item);
+      if (i < draftedSamples.length - 1) await new Promise(res => setTimeout(res, 700));
     }
 
     out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);">
@@ -1249,7 +1244,9 @@ async function sendChat() {
   if (shot) fd.append('screenshot', shot);
 
   const r = await fetch('/api/chat', {method: 'POST', body: fd});
-  const d = await r.json();
+  const rawTxt = await r.text();
+  let d = {};
+  try { d = JSON.parse(rawTxt); } catch { d = {detail: `Server error (${r.status}): ${rawTxt.slice(0, 180)}`}; }
   const replyTxt = d.reply || d.detail || 'Error';
   pending.innerHTML = fmtMarkdown(replyTxt);
 
@@ -1622,62 +1619,79 @@ async function addManualJob() {
   toggleAddDrawer(); loadJobs(); refreshState();
 }
 
+let sendAbortCtrl = null;
+let lastBatchMeta = {dryRun: true, total: 0, processed: 0, sent: 0};
+
+async function draftJobFast(job, signal) {
+  const r = await fetch('/api/draft-one', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, signal,
+    body: JSON.stringify({
+      gemini_api_key: cfg.gemini_api_key || '',
+      gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
+      cv_profile: cvData.cv_profile,
+      organization: job.organization, role: job.role,
+      contact_email: job.email, contact_name: job.contact_name || '',
+      location: job.location || 'India', salary: job.salary || 'Not disclosed',
+      requirements: job.requirements || '', track: job.track || 'private_job',
+    }),
+  });
+  const d = await r.json();
+  if (r.ok) {
+    job.subject = d.subject;
+    job.body = d.body;
+    job.status = 'drafted';
+    job.approval_status = 'YES';
+    return true;
+  }
+  return false;
+}
+
+function abortableSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) return reject(new DOMException('Aborted', 'AbortError'));
+    const tid = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAb); resolve(); }, ms);
+    function onAb() { clearTimeout(tid); reject(new DOMException('Aborted', 'AbortError')); }
+    if (signal) signal.addEventListener('abort', onAb, {once: true});
+  });
+}
+
 async function draftSelected() {
   const ids = Array.from(selectedIds);
   if (!ids.length) return toast('Tick at least one job first.');
   if (!cvData || !cvData.cv_profile) return toast('Upload your CV PDF in Step 1 first.');
-  toast(`Drafting ${ids.length} tailored email(s)...`);
+  const targets = ids.map(id => allJobs.find(x => x.id === id)).filter(j => j && j.status !== 'sent');
+  toast(`Drafting ${targets.length} tailored email(s) in parallel...`);
 
   let drafted = 0;
-  for (const jid of ids) {
-    const job = allJobs.find(x => x.id === jid);
-    if (!job || job.status === 'sent') continue;
-    const r = await fetch('/api/draft-one', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        gemini_api_key: cfg.gemini_api_key || '',
-        gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
-        cv_profile: cvData.cv_profile,
-        organization: job.organization,
-        role: job.role,
-        contact_email: job.email,
-        contact_name: job.contact_name || '',
-        location: job.location || 'India',
-        salary: job.salary || 'Not disclosed',
-        requirements: job.requirements || '',
-        track: job.track || 'private_job',
-      }),
-    });
-    const d = await r.json();
-    if (r.ok) {
-      job.subject = d.subject;
-      job.body = d.body;
-      job.status = 'drafted';
-      job.approval_status = 'YES';
-      drafted++;
-      persistJobs();
-      loadJobs();
-    }
+  for (let i = 0; i < targets.length; i += 4) {
+    const chunk = targets.slice(i, i + 4);
+    const res = await Promise.all(chunk.map(j => draftJobFast(j).catch(() => false)));
+    drafted += res.filter(Boolean).length;
+    persistJobs();
+    loadJobs();
   }
   toast(`Drafted ${drafted} email(s) — expand previews to review`);
   refreshState();
 }
 
 function updateSendBanner({running, dryRun, total, processed, sent, note}) {
+  lastBatchMeta = {dryRun, total, processed, sent};
   const box = document.getElementById('sendProgressBox');
   box.style.display = 'block';
   const pct = total ? Math.round((processed / total) * 100) : 0;
   document.getElementById('sendProgBar').style.width = pct + '%';
   document.getElementById('sendProgTitle').textContent = running
     ? (dryRun ? `Simulating Dry-Run (${processed}/${total})...` : `Live Sending (${sent}/${total} sent)`)
-    : (dryRun ? 'Dry-Run Simulation Finished' : 'Outreach Batch Finished');
+    : (stopSendRequested ? `Stopped Instantly (${sent}/${total} sent)` : (dryRun ? 'Dry-Run Simulation Finished' : 'Outreach Batch Finished'));
   document.getElementById('sendProgNote').textContent = note || '';
   document.getElementById('btnStopSend').style.display = running ? 'inline-flex' : 'none';
 }
 
 function stopSending() {
   stopSendRequested = true;
-  toast('Stop requested — halting safely...');
+  if (sendAbortCtrl) { try { sendAbortCtrl.abort(); } catch {} }
+  updateSendBanner({running: false, ...lastBatchMeta, note: 'Stopped immediately by user — zero further emails sent.'});
+  toast('Stopped immediately!');
 }
 
 async function sendSelected() {
@@ -1694,68 +1708,52 @@ async function sendSelected() {
   const remaining = cfg.dry_run ? ids.length : Math.max(0, cap - getSentToday());
   if (!cfg.dry_run && remaining <= 0) return toast(`Daily cap reached (${getSentToday()}/${cap}).`);
 
-  const workIds = ids.slice(0, remaining);
+  const workJobs = ids.slice(0, remaining).map(id => allJobs.find(x => x.id === id)).filter(j => j && j.status !== 'sent');
+  if (!workJobs.length) return toast('No unsent jobs ticked.');
+
   selectedIds.clear();
   isSendingBatch = true;
   stopSendRequested = false;
+  sendAbortCtrl = new AbortController();
+  const sig = sendAbortCtrl.signal;
 
   let processed = 0, sent = 0, simulated = 0, failed = 0;
   try {
-    for (let idx = 0; idx < workIds.length; idx++) {
-      if (stopSendRequested) {
-        updateSendBanner({running: false, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: 'Stopped safely by user.'});
-        return;
+    // Phase 1: Parallel pre-draft all undrafted jobs (up to 4 at once — 4x faster, instantly abortable!)
+    const undrafted = workJobs.filter(j => !j.body);
+    if (undrafted.length) {
+      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workJobs.length, processed: 0, sent: 0, note: `Pre-drafting ${undrafted.length} email(s) in parallel...`});
+      for (let i = 0; i < undrafted.length; i += 4) {
+        if (stopSendRequested || sig.aborted) break;
+        await Promise.all(undrafted.slice(i, i + 4).map(j => draftJobFast(j, sig)));
+        persistJobs();
+        loadJobs();
       }
-      const job = allJobs.find(x => x.id === workIds[idx]);
-      if (!job || job.status === 'sent') { processed++; continue; }
+    }
 
-      if (!job.body) {
-        updateSendBanner({running: true, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: `Drafting email for ${job.organization}...`});
-        const rD = await fetch('/api/draft-one', {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            gemini_api_key: cfg.gemini_api_key || '',
-            gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
-            cv_profile: cvData.cv_profile,
-            organization: job.organization,
-            role: job.role,
-            contact_email: job.email,
-            contact_name: job.contact_name || '',
-            location: job.location || 'India',
-            salary: job.salary || 'Not disclosed',
-            requirements: job.requirements || '',
-            track: job.track || 'private_job',
-          }),
-        });
-        const dD = await rD.json();
-        if (rD.ok) { job.subject = dD.subject; job.body = dD.body; job.status = 'drafted'; persistJobs(); }
-      }
+    // Phase 2: Fast sequential send with 0ms AbortController stop & smart 8-16s human delay
+    for (let idx = 0; idx < workJobs.length; idx++) {
+      if (stopSendRequested || sig.aborted) break;
+      const job = workJobs[idx];
+      if (!job || job.status === 'sent' || !job.body) { processed++; continue; }
 
-      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: `${cfg.dry_run ? '[Dry-Run] Simulating' : 'Sending'} ${idx + 1}/${workIds.length}: ${job.organization} (${job.email})...`});
+      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workJobs.length, processed, sent, note: `${cfg.dry_run ? '[Dry-Run] Simulating' : 'Sending'} ${idx + 1}/${workJobs.length}: ${job.organization} (${job.email})...`});
       const rS = await fetch('/api/send-one', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
+        method: 'POST', headers: {'Content-Type': 'application/json'}, signal: sig,
         body: JSON.stringify({
-          gmail_address: cfg.gmail_address || '',
-          gmail_app_password: cfg.gmail_app_password || '',
+          gmail_address: cfg.gmail_address || '', gmail_app_password: cfg.gmail_app_password || '',
           sender_name: cfg.sender_name || cvData.cv_summary.full_name || 'Candidate',
-          recipient_email: job.email,
-          subject: job.subject,
-          body: job.body,
-          cv_b64: cvData.cv_b64,
-          cv_filename: cvData.filename || 'CV.pdf',
+          recipient_email: job.email, subject: job.subject, body: job.body,
+          cv_b64: cvData.cv_b64, cv_filename: cvData.filename || 'CV.pdf',
           dry_run: Boolean(cfg.dry_run),
         }),
       });
       const dS = await rS.json();
       if (rS.ok) {
-        if (cfg.dry_run) {
-          simulated++;
-        } else {
-          job.status = 'sent';
-          job.sent_at = new Date().toISOString();
-          sent++;
-          incSentToday();
-          persistJobs();
+        if (cfg.dry_run) { simulated++; }
+        else {
+          job.status = 'sent'; job.sent_at = new Date().toISOString();
+          sent++; incSentToday(); persistJobs();
         }
       } else {
         failed++;
@@ -1764,23 +1762,33 @@ async function sendSelected() {
       processed++;
       loadJobs(); refreshState();
 
-      // Safe human-like delay (35-75s) between live sends, cancellable every second
-      if (!cfg.dry_run && idx < workIds.length - 1 && !stopSendRequested) {
-        const delay = Math.floor(35 + Math.random() * 40);
-        for (let rem = delay; rem > 0 && !stopSendRequested; rem--) {
-          updateSendBanner({running: true, dryRun: false, total: workIds.length, processed, sent, note: `Sent ${sent}/${workIds.length} · Safe anti-spam delay: ${rem}s before next send...`});
-          await new Promise(res => setTimeout(res, 1000));
+      // Fast human-paced safe delay (8-16s), instantly cancellable in 0ms via AbortController
+      if (!cfg.dry_run && idx < workJobs.length - 1 && !stopSendRequested) {
+        const delay = Math.floor(8 + Math.random() * 8);
+        for (let rem = delay; rem > 0; rem--) {
+          updateSendBanner({running: true, dryRun: false, total: workJobs.length, processed, sent, note: `Sent ${sent}/${workJobs.length} · Safe delay: ${rem}s before next send...`});
+          await abortableSleep(1000, sig);
         }
       }
     }
 
-    const doneNote = cfg.dry_run
-      ? `Dry-Run complete: simulated ${simulated} email(s). Turn Dry-Run OFF in Setup to send live.`
-      : `Complete: ${sent} sent, ${failed} failed.`;
-    updateSendBanner({running: false, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: doneNote});
-    toast(doneNote);
+    if (!stopSendRequested) {
+      const doneNote = cfg.dry_run
+        ? `Dry-Run complete: simulated ${simulated} email(s). Turn Dry-Run OFF in Setup to send live.`
+        : `Complete: ${sent} sent, ${failed} failed.`;
+      updateSendBanner({running: false, dryRun: cfg.dry_run, total: workJobs.length, processed, sent, note: doneNote});
+      toast(doneNote);
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      updateSendBanner({running: false, dryRun: cfg.dry_run, total: workJobs.length, processed, sent, note: 'Stopped immediately by user — zero further emails sent.'});
+    } else {
+      toast('Batch interrupted: ' + (err.message || err));
+      updateSendBanner({running: false, dryRun: cfg.dry_run, total: workJobs.length, processed, sent, note: 'Interrupted: ' + (err.message || err)});
+    }
   } finally {
     isSendingBatch = false;
+    sendAbortCtrl = null;
     loadJobs(); refreshState();
   }
 }

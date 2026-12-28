@@ -344,33 +344,37 @@ def verify_mx_endpoint(payload: VerifyMxPayload) -> dict[str, Any]:
 
 @app.post("/api/draft-one")
 def draft_one_endpoint(payload: DraftOnePayload) -> dict[str, Any]:
-    ws = TMP_ROOT / f"dr_{uuid.uuid4().hex}"
-    ws.mkdir(parents=True, exist_ok=True)
-    try:
-        st = _make_ephemeral_settings(
-            ws,
-            gemini_api_key=payload.gemini_api_key,
-            gemini_model=payload.gemini_model,
-        )
-        prof = _profile_from_dict(payload.cv_profile)
-        drafter = OutreachDrafter(st, prof)
-        opp = OpportunityRecord(
-            dedupe_key=make_dedupe_key(payload.organization, payload.role),
-            track=payload.track if payload.track in ("private_job", "govt_project", "faculty_pi") else "private_job",
-            organization=payload.organization.strip(),
-            role_or_research_area=payload.role.strip(),
-            contact_name=payload.contact_name.strip(),
-            contact_email=normalize_email(payload.contact_email) or "hr@example.com",
-            location=payload.location.strip() or "India",
-            salary_or_stipend=payload.salary.strip() or "Not disclosed",
-            key_requirements=payload.requirements.strip(),
-            source_url="https://outreachos.local/draft",
-        )
-        draft, _ = drafter.draft_email(opp, pace_seconds=0.0)
-        subj = f"{payload.subject_prefix}{draft.subject}" if payload.subject_prefix else draft.subject
-        return {"ok": True, "subject": subj, "body": draft.body}
-    finally:
-        shutil.rmtree(ws, ignore_errors=True)
+    """Fast zero-disk-I/O email drafter (uses Gemini or Zero-Key factual template)."""
+    st = Settings(
+        project_root=TMP_ROOT,
+        data_dir=TMP_ROOT,
+        drafts_dir=TMP_ROOT,
+        exports_dir=TMP_ROOT,
+        logs_dir=TMP_ROOT,
+        db_path=TMP_ROOT / "noop.db",
+        cv_cache_path=TMP_ROOT / "noop.json",
+        cv_path=TMP_ROOT / "CV.pdf",
+        gemini_api_key=(payload.gemini_api_key or "").strip(),
+        gemini_extraction_model=(payload.gemini_model or "gemini-3.5-flash-lite").strip(),
+        gemini_drafting_model=(payload.gemini_model or "gemini-3.5-flash-lite").strip(),
+    )
+    prof = _profile_from_dict(payload.cv_profile)
+    drafter = OutreachDrafter(st, prof)
+    opp = OpportunityRecord(
+        dedupe_key=make_dedupe_key(payload.organization, payload.role),
+        track=payload.track if payload.track in ("private_job", "govt_project", "faculty_pi") else "private_job",
+        organization=payload.organization.strip(),
+        role_or_research_area=payload.role.strip(),
+        contact_name=payload.contact_name.strip(),
+        contact_email=normalize_email(payload.contact_email) or "hr@example.com",
+        location=payload.location.strip() or "India",
+        salary_or_stipend=payload.salary.strip() or "Not disclosed",
+        key_requirements=payload.requirements.strip(),
+        source_url="https://outreachos.local/draft",
+    )
+    draft, _ = drafter.draft_email(opp, pace_seconds=0.0, save_file=False)
+    subj = f"{payload.subject_prefix}{draft.subject}" if payload.subject_prefix else draft.subject
+    return {"ok": True, "subject": subj, "body": draft.body}
 
 
 @app.post("/api/send-one")

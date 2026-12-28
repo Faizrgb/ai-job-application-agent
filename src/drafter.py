@@ -78,7 +78,7 @@ class OutreachDrafter:
 
             self._genai_client = genai.Client(
                 api_key=settings.gemini_api_key,
-                http_options=types.HttpOptions(timeout=30000),
+                http_options=types.HttpOptions(timeout=15000),
             )
             self._genai_types = types
 
@@ -209,7 +209,7 @@ STRICT RULES (MUST FOLLOW ALL):
         body = f"{greeting}\n\n{p1}\n\n{p2}\n\nBest regards,\n{candidate_name}"
         return DraftedEmail(subject=subject, body=body)
 
-    def draft_email(self, opp: OpportunityRecord, *, pace_seconds: float = 0.0) -> tuple[DraftedEmail, Path]:
+    def draft_email(self, opp: OpportunityRecord, *, pace_seconds: float = 0.0, save_file: bool = True) -> tuple[DraftedEmail, Path]:
         """Generate a tailored email for an approved opportunity and save a human-readable preview file."""
         if self._genai_client is not None:
             try:
@@ -227,9 +227,12 @@ STRICT RULES (MUST FOLLOW ALL):
             body=format_email_body(draft.body, self.cv_profile),
         )
 
-        self.settings.drafts_dir.mkdir(parents=True, exist_ok=True)
         fname = f"{opp.id or 0:04d}_{opp.track}_{_slugify(opp.organization)}.txt"
         draft_path = self.settings.drafts_dir / fname
+        if not save_file:
+            return draft, draft_path
+
+        self.settings.drafts_dir.mkdir(parents=True, exist_ok=True)
 
         preview = (
             f"=====================================================================\n"
