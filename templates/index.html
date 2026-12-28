@@ -294,6 +294,58 @@
   .icon-btn input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .send-btn { width: 34px; height: 34px; border-radius: 8px; border: none; background: #fafafa; color: #09090b; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
   .send-btn:hover { background: #e4e4e7; }
+  .icon-btn.recording {
+    background: var(--rose-bg); border-color: var(--rose-bd); color: #fda4af;
+    animation: micPulse 1.1s infinite ease-in-out;
+  }
+  @keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.45); } 50% { box-shadow: 0 0 0 7px rgba(244, 63, 94, 0); } }
+
+  /* HANDS-FREE VOICE CONVERSATION OVERLAY (CHATGPT VOICE STYLE) */
+  .voice-overlay {
+    display: none; position: fixed; inset: 0; z-index: 120;
+    background: radial-gradient(65% 55% at 50% 35%, rgba(16, 185, 129, 0.14), rgba(9, 9, 11, 0.97) 75%);
+    backdrop-filter: blur(22px); flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 34px 20px calc(34px + env(safe-area-inset-bottom));
+  }
+  .voice-overlay.open { display: flex; animation: fadeIn 0.2s ease; }
+  .voice-top { width: 100%; max-width: 640px; display: flex; align-items: center; justify-content: space-between; }
+  .voice-center { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 22px; max-width: 560px; width: 100%; }
+  .voice-orb {
+    width: 152px; height: 152px; border-radius: 999px; position: relative; cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, #ffffff 0%, #6ee7b7 38%, #059669 75%, #064e3b 100%);
+    box-shadow: 0 0 60px rgba(16, 185, 129, 0.35), inset 0 0 28px rgba(255, 255, 255, 0.35);
+    transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.35s ease;
+  }
+  .voice-orb.listening { animation: orbListen 1.5s infinite ease-in-out; }
+  .voice-orb.thinking {
+    background: radial-gradient(circle at 35% 30%, #ffffff 0%, #c4b5fd 38%, #7c3aed 78%, #2e1065 100%);
+    box-shadow: 0 0 70px rgba(139, 92, 246, 0.48), inset 0 0 28px rgba(255, 255, 255, 0.35);
+    animation: orbThink 1.1s infinite linear;
+  }
+  .voice-orb.speaking {
+    background: radial-gradient(circle at 35% 30%, #ffffff 0%, #38bdf8 36%, #10b981 74%, #064e3b 100%);
+    box-shadow: 0 0 80px rgba(56, 189, 248, 0.45), inset 0 0 30px rgba(255, 255, 255, 0.4);
+    animation: orbSpeak 0.9s infinite ease-in-out;
+  }
+  .voice-orb.paused { opacity: 0.45; transform: scale(0.92); box-shadow: 0 0 20px rgba(255,255,255,0.1); }
+  @keyframes orbListen { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.09); } }
+  @keyframes orbThink { 0% { transform: rotate(0deg) scale(1); } 50% { transform: rotate(180deg) scale(1.04); } 100% { transform: rotate(360deg) scale(1); } }
+  @keyframes orbSpeak { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.13); } }
+  .voice-state-lbl { font-size: 16px; font-weight: 600; color: #fff; letter-spacing: -0.02em; }
+  .voice-transcript {
+    min-height: 76px; max-height: 200px; overflow-y: auto; width: 100%;
+    padding: 12px 16px; border-radius: 12px; background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border); font-size: 14px; color: #e4e4e7; line-height: 1.55;
+  }
+  .voice-controls { display: flex; align-items: center; gap: 14px; }
+  .v-ctrl {
+    height: 48px; padding: 0 20px; border-radius: 999px; border: 1px solid var(--border-strong);
+    background: rgba(255, 255, 255, 0.08); color: #fff; font-weight: 600; font-size: 13.5px;
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer; transition: 0.15s;
+  }
+  .v-ctrl:hover { background: rgba(255, 255, 255, 0.16); }
+  .v-ctrl.end { background: var(--rose); border-color: var(--rose); color: #fff; }
+  .v-ctrl.end:hover { background: #e11d48; }
 
   /* KPI METRICS & JOBS */
   .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -603,10 +655,16 @@
     <section id="pane-chat" class="pane">
       <div class="page-head">
         <div>
-          <h1 class="page-title">AI Copilot &amp; Vision</h1>
-          <p class="page-desc">Chat in plain English or upload a LinkedIn job screenshot — powered by your own Gemini API key.</p>
+          <h1 class="page-title">AI Copilot &amp; Voice</h1>
+          <p class="page-desc">Find CV-matched jobs, internships &amp; research openings via text, PDF, screenshots, voice typing, or hands-free voice chat.</p>
         </div>
-        <span class="pill violet" id="chatModelBadge">gemini-3.5-flash-lite</span>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-emerald" id="btnVoiceMode" onclick="openVoiceMode()" title="Start full hands-free spoken conversation like ChatGPT Voice">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            Hands-Free Voice
+          </button>
+          <span class="pill violet" id="chatModelBadge">gemini-3.5-flash-lite</span>
+        </div>
       </div>
 
       <div class="chat-shell">
@@ -646,7 +704,10 @@
               <input type="file" id="shotFile" accept="image/*" onchange="onShotPick()" />
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             </div>
-            <input type="text" id="chatMsg" placeholder="Upload CV PDF, drop a job screenshot, or ask for jobs / internships / research openings..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <input type="text" id="chatMsg" placeholder="Type, click mic to voice-type, upload CV PDF, or drop a job screenshot..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <button type="button" class="icon-btn" id="btnVoiceType" onclick="toggleVoiceTyping()" title="Voice Typing (speak to fill the text box)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
             <button type="button" class="send-btn" onclick="sendChat()" title="Send">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
@@ -788,6 +849,32 @@
     Audit
   </div>
 </nav>
+
+<!-- HANDS-FREE VOICE CONVERSATION OVERLAY -->
+<div class="voice-overlay" id="voiceOverlay" role="dialog" aria-modal="true" aria-label="Hands-Free Voice Mode">
+  <div class="voice-top">
+    <div style="display:flex;align-items:center;gap:9px;">
+      <div class="brand-mark" style="width:28px;height:28px;font-size:12px;">OS</div>
+      <div>
+        <div class="brand-title" style="font-size:14px;">OutreachOS Voice</div>
+        <div class="brand-sub">Hands-free Career &amp; Job Search Copilot</div>
+      </div>
+    </div>
+    <span class="pill ok" id="voiceModePill">Hands-Free Live</span>
+  </div>
+
+  <div class="voice-center">
+    <div class="voice-orb listening" id="voiceOrb" onclick="interruptAndListen()" title="Tap orb to interrupt and speak immediately"></div>
+    <div class="voice-state-lbl" id="voiceStateLbl">Listening...</div>
+    <div class="voice-transcript" id="voiceTranscript">Speak naturally &mdash; e.g. "Find bioinformatics internships in Delhi NCR matching my CV"</div>
+  </div>
+
+  <div class="voice-controls">
+    <button type="button" class="v-ctrl" id="btnVoicePause" onclick="toggleVoicePause()">Pause Mic</button>
+    <button type="button" class="v-ctrl" onclick="interruptAndListen()">Tap to Speak</button>
+    <button type="button" class="v-ctrl end" onclick="closeVoiceMode()">End Voice</button>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -1187,6 +1274,233 @@ async function sendChat() {
     }
   }
   refreshState();
+  return replyTxt;
+}
+
+// ---------------- FEATURE A: VOICE TYPING (FILLS CHAT TEXT BOX) ----------------
+const SpeechRecClass = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let vtRec = null;
+let vtActive = false;
+
+function toggleVoiceTyping() {
+  if (!SpeechRecClass) {
+    return toast('Voice typing requires Chrome, Edge, or Samsung Internet.');
+  }
+  if (vtActive && vtRec) {
+    vtActive = false;
+    try { vtRec.stop(); } catch {}
+    document.getElementById('btnVoiceType').classList.remove('recording');
+    return;
+  }
+  if (vfActive) closeVoiceMode();
+
+  const inp = document.getElementById('chatMsg');
+  const baseVal = inp.value.trim();
+  vtRec = new SpeechRecClass();
+  vtRec.lang = 'en-IN';
+  vtRec.interimResults = true;
+  vtRec.continuous = false;
+  vtActive = true;
+  document.getElementById('btnVoiceType').classList.add('recording');
+  toast('Listening... speak to fill the text box');
+
+  vtRec.onresult = (ev) => {
+    let spoken = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      spoken += ev.results[i][0].transcript;
+    }
+    inp.value = (baseVal ? baseVal + ' ' : '') + spoken.trim();
+  };
+  vtRec.onerror = (ev) => {
+    vtActive = false;
+    document.getElementById('btnVoiceType').classList.remove('recording');
+    if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+      toast('Mic error: ' + ev.error + ' (allow microphone permission in Chrome)');
+    }
+  };
+  vtRec.onend = () => {
+    vtActive = false;
+    document.getElementById('btnVoiceType').classList.remove('recording');
+    inp.focus();
+  };
+  try { vtRec.start(); } catch { vtActive = false; document.getElementById('btnVoiceType').classList.remove('recording'); }
+}
+
+// ---------------- FEATURE B: FULL HANDS-FREE VOICE MODE (CHATGPT VOICE STYLE) ----------------
+let vfActive = false;
+let vfPaused = false;
+let vfRec = null;
+let vfSpeakGen = 0;
+
+function setVoiceUi(state, statusTxt, transcriptTxt) {
+  const orb = document.getElementById('voiceOrb');
+  orb.className = 'voice-orb ' + state;
+  document.getElementById('voiceStateLbl').textContent = statusTxt;
+  if (transcriptTxt !== undefined) {
+    document.getElementById('voiceTranscript').textContent = transcriptTxt;
+  }
+}
+
+function cleanTextForSpeech(md) {
+  return String(md || '')
+    .replace(/```[\s\S]*?```/g, ' Details are shown on screen. ')
+    .replace(/https?:\/\/\S+/g, ' link shown on screen ')
+    .replace(/[*_`#>-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pickNaturalVoice() {
+  const voices = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+  const preferred = voices.find(v => /Google US English|Google UK English|Natural|Samantha|Aria|Jenny/i.test(v.name) && v.lang.startsWith('en'));
+  return preferred || voices.find(v => v.lang && v.lang.startsWith('en')) || null;
+}
+
+function speakTextChunked(rawText, onDone) {
+  if (!window.speechSynthesis) { onDone(); return; }
+  window.speechSynthesis.cancel();
+  const gen = ++vfSpeakGen;
+  const clean = cleanTextForSpeech(rawText);
+  if (!clean) { onDone(); return; }
+
+  // Split into natural sentence chunks so Chrome TTS never cuts off long answers
+  const rawParts = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+  const chunks = [];
+  let buf = '';
+  for (const p of rawParts) {
+    if ((buf + ' ' + p).length > 180 && buf) {
+      chunks.push(buf.trim());
+      buf = p;
+    } else {
+      buf = (buf + ' ' + p).trim();
+    }
+  }
+  if (buf) chunks.push(buf);
+
+  const voice = pickNaturalVoice();
+  let idx = 0;
+  function speakNext() {
+    if (!vfActive || gen !== vfSpeakGen) return;
+    if (idx >= chunks.length) { onDone(); return; }
+    const u = new SpeechSynthesisUtterance(chunks[idx++]);
+    if (voice) u.voice = voice;
+    u.lang = voice ? voice.lang : 'en-US';
+    u.rate = 1.03;
+    u.onend = () => speakNext();
+    u.onerror = () => speakNext();
+    window.speechSynthesis.speak(u);
+  }
+  speakNext();
+}
+
+function startHandsFreeListen() {
+  if (!vfActive || vfPaused || !SpeechRecClass) return;
+  if (vfRec) { try { vfRec.abort(); } catch {} vfRec = null; }
+  setVoiceUi('listening', 'Listening... speak naturally');
+
+  const rec = new SpeechRecClass();
+  vfRec = rec;
+  rec.lang = 'en-IN';
+  rec.interimResults = true;
+  rec.continuous = false;
+
+  let finalHeard = '';
+  let gotResult = false;
+
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const tr = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) { finalHeard += tr + ' '; gotResult = true; }
+      else interim += tr;
+    }
+    const preview = (finalHeard + interim).trim();
+    if (preview) setVoiceUi('listening', 'Listening...', `"${preview}"`);
+  };
+
+  rec.onerror = (ev) => {
+    if (!vfActive || vfPaused) return;
+    if (ev.error === 'no-speech') {
+      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 350);
+    } else if (ev.error !== 'aborted') {
+      setVoiceUi('paused', 'Microphone Error', `Error: ${ev.error}. Tap the orb to retry or allow microphone access.`);
+    }
+  };
+
+  rec.onend = async () => {
+    if (!vfActive || vfPaused) return;
+    const spoken = finalHeard.trim();
+    if (!gotResult || !spoken) {
+      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 350);
+      return;
+    }
+
+    // Send spoken message straight into our Copilot (connected to CV + Web Search + Jobs Tab!)
+    setVoiceUi('thinking', 'Thinking & searching...', `You: "${spoken}"`);
+    document.getElementById('chatMsg').value = spoken;
+    try {
+      const reply = await sendChat();
+      if (!vfActive) return;
+      setVoiceUi('speaking', 'Speaking... (tap orb to interrupt)', reply || 'Done.');
+      speakTextChunked(reply || 'Done.', () => {
+        if (vfActive && !vfPaused) {
+          setTimeout(() => startHandsFreeListen(), 300);
+        }
+      });
+    } catch (e) {
+      if (!vfActive) return;
+      setVoiceUi('listening', 'Error — tap orb to try again', String(e.message || e));
+    }
+  };
+
+  try { rec.start(); } catch {}
+}
+
+function openVoiceMode() {
+  if (!SpeechRecClass || !window.speechSynthesis) {
+    return toast('Hands-Free Voice Mode requires Chrome, Edge, or Samsung Internet.');
+  }
+  if (vtActive && vtRec) { try { vtRec.stop(); } catch {} vtActive = false; }
+  vfActive = true;
+  vfPaused = false;
+  document.getElementById('btnVoicePause').textContent = 'Pause Mic';
+  document.getElementById('voiceOverlay').classList.add('open');
+  // Warm up browser voices list
+  window.speechSynthesis.getVoices();
+  setVoiceUi('listening', 'Listening...', 'Speak naturally — e.g. "Find bioinformatics internships in Delhi NCR matching my CV"');
+  startHandsFreeListen();
+}
+
+function interruptAndListen() {
+  if (!vfActive) return;
+  vfSpeakGen++;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  vfPaused = false;
+  document.getElementById('btnVoicePause').textContent = 'Pause Mic';
+  startHandsFreeListen();
+}
+
+function toggleVoicePause() {
+  if (!vfActive) return;
+  vfPaused = !vfPaused;
+  document.getElementById('btnVoicePause').textContent = vfPaused ? 'Resume Mic' : 'Pause Mic';
+  if (vfPaused) {
+    vfSpeakGen++;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (vfRec) { try { vfRec.abort(); } catch {} }
+    setVoiceUi('paused', 'Paused — tap Resume Mic or orb to speak');
+  } else {
+    startHandsFreeListen();
+  }
+}
+
+function closeVoiceMode() {
+  vfActive = false;
+  vfPaused = false;
+  vfSpeakGen++;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  if (vfRec) { try { vfRec.abort(); } catch {} vfRec = null; }
+  document.getElementById('voiceOverlay').classList.remove('open');
 }
 
 function loadJobs() {
