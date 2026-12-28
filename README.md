@@ -1,7 +1,7 @@
 # OutreachOS — AI Job, Internship & Research Application Agent
 
 <p align="center">
-  <a href="https://jobseeker-rosy-two.vercel.app" target="_blank">
+  <a href="https://jobseekerrr.vercel.app" target="_blank">
     <img src="https://img.shields.io/badge/LAUNCH%20LIVE%20APP-Open%20OutreachOS%20on%20Vercel-10b981?style=for-the-badge&logo=vercel&logoColor=white" alt="Launch Live App" height="40" />
   </a>
   &nbsp;
@@ -10,7 +10,7 @@
   </a>
 </p>
 
-> **Live Web App:** https://jobseeker-rosy-two.vercel.app
+> **Live Web App:** https://jobseekerrr.vercel.app
 
 A **$0-cost, stateless, bring-your-own-key** AI career outreach agent built by [@Faizrgb](https://github.com/Faizrgb) — runs natively on **Vercel Free** (instant auto-deploy, open Gmail SMTP ports `465/587`), desktop Chrome, and mobile browsers.
 
