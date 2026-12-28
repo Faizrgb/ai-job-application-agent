@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -46,6 +47,10 @@ TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 TMP_ROOT = Path(tempfile.gettempdir()) / "outreachos_tmp"
 
 MAX_CV_BYTES = 3 * 1024 * 1024  # 3 MB raw PDF -> ~4 MB base64 (safely under Vercel 4.5 MB limit)
+MAX_CV_B64_CHARS = 4_200_000
+MAX_BODY_CHARS = 20_000
+MAX_FORM_JSON_CHARS = 1_000_000  # cap for jobs/history/cv JSON form fields on /api/chat
+SINGLE_EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}")
 
 DEFAULT_GEMINI_MODELS = [
     {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / High Free Quota — Recommended)"},
@@ -136,7 +141,7 @@ def _format_smtp_error(exc: Exception) -> str:
             "Gmail rejected the login (535). Make sure 2-Step Verification is ON and you pasted a "
             "16-character Gmail App Password (from myaccount.google.com/apppasswords), NOT your regular Gmail password."
         )
-    if "101" in msg or "unreachable" in low or "timed out" in low:
+    if re.search(r"\[errno 101\]|unreachable|timed out", low):
         return f"SMTP connection failed ({msg[:140]}). Verify network/firewall allows ports 465 or 587."
     return msg[:220]
 
@@ -233,10 +238,10 @@ def privacy_page() -> str:
 .wrap{max-width:740px;margin:0 auto;background:#131316;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:28px}
 h1,h2{color:#fff;letter-spacing:-.02em}a{color:#c4b5fd}</style></head>
 <body><div class="wrap"><p><a href="/">&larr; Back to OutreachOS</a></p><h1>Privacy Policy</h1>
-<p><strong>OutreachOS</strong> runs on a <strong>100% stateless server</strong> — zero user passwords, API keys, CVs, or jobs are ever stored in any server database or disk.</p>
-<ul><li>Your Gemini API Key and 16-char Gmail App Password live strictly inside your own browser's <code>sessionStorage</code> and vanish automatically when you close the tab or click <strong>Clear Session &amp; Keys</strong>.</li>
+<p><strong>OutreachOS</strong> runs on a <strong>stateless server</strong> — zero user passwords, API keys, CVs, or jobs are stored in any server database or persistent disk.</p>
+<ul><li>Your Gemini API Key and 16-char Gmail App Password live in your browser's <code>sessionStorage</code> (cleared when you close the tab or click <strong>Clear Session &amp; Keys</strong>) and are sent over HTTPS solely to execute your active request in transient serverless memory.</li>
 <li>Your uploaded CV PDF and job shortlist stay locally inside your own browser's <code>localStorage</code>.</li>
-<li>No credentials are logged, shared, or persisted on Vercel servers.</li></ul>
+<li>OutreachOS does not persist credentials or user files on the server after a request completes.</li></ul>
 </div></body></html>"""
 
 
@@ -391,8 +396,10 @@ def draft_one_endpoint(payload: DraftOnePayload) -> dict[str, Any]:
 def send_one_endpoint(payload: SendOnePayload) -> dict[str, Any]:
     """Transmit ONE email synchronously with exact unaltered CV PDF bytes (fast ~2s call — Vercel safe!)."""
     recipient = normalize_email(payload.recipient_email)
-    if "@" not in recipient or "." not in recipient.split("@")[-1]:
-        raise HTTPException(status_code=400, detail="Enter a valid recipient email address.")
+    if not SINGLE_EMAIL_RE.fullmatch(recipient):
+        raise HTTPException(status_code=400, detail="Enter a single valid recipient email address.")
+    if len(payload.body) > MAX_BODY_CHARS or len(payload.cv_b64) > MAX_CV_B64_CHARS:
+        raise HTTPException(status_code=413, detail="Email body or CV attachment too large.")
 
     if payload.dry_run:
         return {"ok": True, "dry_run": True, "recipient": recipient, "cv_attached": bool(payload.cv_b64)}
@@ -447,6 +454,8 @@ async def chat_endpoint(
     voice_mode: str = Form(default="false"),
     screenshot: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
+    if max(len(cv_profile_json), len(jobs_json), len(history_json)) > MAX_FORM_JSON_CHARS:
+        raise HTTPException(status_code=413, detail="Request payload too large.")
     ws = TMP_ROOT / f"chat_{uuid.uuid4().hex}"
     ws.mkdir(parents=True, exist_ok=True)
     try:

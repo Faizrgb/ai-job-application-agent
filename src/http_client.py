@@ -176,6 +176,8 @@ class PoliteHTTPClient:
             return None
         if url in self._cache:
             return self._cache[url]
+        if len(self._cache) >= 200:
+            self._cache.pop(next(iter(self._cache)))
 
         try:
             resp = self._get_with_retry(url)

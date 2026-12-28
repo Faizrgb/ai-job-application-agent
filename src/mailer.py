@@ -12,7 +12,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from src.config import Settings
 from src.logger import get_logger
@@ -94,6 +94,10 @@ def transmit_gmail_smtp(
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=timeout, context=context) as server:
             server.login(addr, pwd)
             server.send_message(msg, from_addr=addr, to_addrs=[to_hdr] if to_hdr else None)
+    except smtplib.SMTPException:
+        # SMTPException subclasses OSError: never fall back / re-login on auth or recipient
+        # errors (repeated bad logins can lock the Gmail account).
+        raise
     except OSError:
         with smtplib.SMTP("smtp.gmail.com", 587, timeout=timeout) as server:
             server.ehlo()
@@ -114,7 +118,10 @@ class SafeGmailMailer:
         self.store = store
 
     @retry(
-        retry=retry_if_exception_type((smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, TimeoutError, OSError)),
+        retry=retry_if_exception(
+            lambda e: isinstance(e, (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, TimeoutError))
+            or (isinstance(e, OSError) and not isinstance(e, smtplib.SMTPException))
+        ),
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=2.0, min=3, max=20),
         reraise=True,
@@ -190,14 +197,20 @@ class SafeGmailMailer:
                 summary["failed"] += 1
                 continue
 
-            msg = build_email_message(
-                sender_name=self.settings.sender_name,
-                sender_email=self.settings.gmail_address or "dryrun@local",
-                recipient_email=opp.contact_email,
-                subject=opp.email_subject,
-                body=opp.email_body,
-                cv_path=self.settings.cv_path,
-            )
+            try:
+                msg = build_email_message(
+                    sender_name=self.settings.sender_name,
+                    sender_email=self.settings.gmail_address or "dryrun@local",
+                    recipient_email=opp.contact_email,
+                    subject=opp.email_subject,
+                    body=opp.email_body,
+                    cv_path=self.settings.cv_path,
+                )
+            except FileNotFoundError as exc:
+                # Missing CV must not abort the whole batch.
+                logger.error("Skipping id=%d: %s", opp.id, exc)
+                summary["failed"] += 1
+                continue
 
             if not is_really_live:
                 logger.info(

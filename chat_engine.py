@@ -7,10 +7,13 @@ free Google AI Studio key. Includes a clean Zero-API-Key command fallback too.
 from __future__ import annotations
 
 import concurrent.futures
+import ipaddress
 import json
 import re
+import socket
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from ddgs import DDGS
@@ -41,6 +44,21 @@ CORE RULES (NON-NEGOTIABLE):
 4. SAFETY FIRST: Never claim an email was sent when you only drafted or shortlisted it — live sending is always approved and triggered by the user in the `Jobs & Send` tab.
 5. KEEP REPLIES CONCISE: Be direct, structured, and actionable. For uploaded job screenshots, extract Organization, Role, Location, Salary/Stipend (if stated), Exact Email OR Form URL (verbatim), and Key Requirements, then call `add_job_opportunity` if a valid email is visible.
 """
+
+
+def _is_public_http_url(url: str) -> bool:
+    """SSRF guard: only allow http(s) URLs whose host resolves exclusively to public IPs."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return False
+        for info in socket.getaddrinfo(parsed.hostname, parsed.port or 443, proto=socket.IPPROTO_TCP):
+            ip = ipaddress.ip_address(info[4][0])
+            if not ip.is_global:
+                return False
+        return True
+    except Exception:
+        return False
 
 
 class AgentChatEngine:
@@ -194,9 +212,9 @@ class AgentChatEngine:
             url = h.get("href") or h.get("url") or ""
             snippet = h.get("body") or h.get("snippet") or ""
             found_emails = list(extract_emails_from_text(snippet))
-            if not found_emails:
+            if not found_emails and _is_public_http_url(url):
                 try:
-                    with httpx.Client(timeout=4.0, follow_redirects=True, verify=False, headers={"User-Agent": "Mozilla/5.0"}) as cli:
+                    with httpx.Client(timeout=4.0, follow_redirects=False, headers={"User-Agent": "Mozilla/5.0"}) as cli:
                         resp = cli.get(url)
                         if resp.status_code == 200:
                             found_emails = extract_emails_from_text(resp.text[:80000])[:3]

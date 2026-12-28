@@ -13,5 +13,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - run: pip install -r requirements.txt pytest
-      - run: python -m pytest tests/test_package.py -v
+      - run: python -m pytest -v
+      - name: Check index.html JavaScript syntax
+        run: |
+          python -c "
+          import re, subprocess, tempfile
+          from pathlib import Path
+          html = Path('templates/index.html').read_text(encoding='utf-8')
+          js = re.search(r'<script>([\s\S]*?)</script>', html).group(1)
+          tmp = Path(tempfile.gettempdir()) / 'check_ui.js'
+          tmp.write_text(js, encoding='utf-8')
+          r = subprocess.run(['node', '--check', str(tmp)], capture_output=True, text=True)
+          if r.returncode != 0:
+              raise SystemExit(r.stderr)
+          print('JS syntax OK')
+          "

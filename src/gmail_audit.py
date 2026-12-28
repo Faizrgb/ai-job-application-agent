@@ -179,9 +179,9 @@ def audit_gmail_inbox(
             pass
 
     return {
-        "total_sent_tracked": len(sent_records),
+        "total_sent_tracked": len(sent_by_email),
         "bounce_count": len(bounces),
-        "delivered_cleanly": max(0, len(sent_records) - len(bounces)),
+        "delivered_cleanly": max(0, len(sent_by_email) - len(bounces)),
         "bounces": list(bounces.values()),
         "replies": replies[:25],
     }

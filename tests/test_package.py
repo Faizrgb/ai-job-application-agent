@@ -280,3 +280,42 @@ def test_web_app_endpoints_and_stateless_vercel_flow(tmp_path: Path) -> None:
     for fmt in ("pdf", "docx", "xlsx"):
         r_exp = client.post(f"/api/export/{fmt}", json={"candidate_name": "Aarav Sharma", "jobs": sample_jobs})
         assert r_exp.status_code == 200 and len(r_exp.content) > 500
+
+
+def test_regression_audit_no_nameerror(monkeypatch):
+    import imaplib
+    from src.gmail_audit import audit_gmail_inbox
+
+    class FakeIMAP:
+        def __init__(self, *a, **k): pass
+        def login(self, *a): return "OK", []
+        def select(self, *a, **k): return "NO", []
+        def logout(self): pass
+
+    monkeypatch.setattr(imaplib, "IMAP4_SSL", FakeIMAP)
+    res = audit_gmail_inbox(gmail_address="u@gmail.com", gmail_app_password="x", sent_emails=[{"email": "a@b.com"}])
+    assert res["total_sent_tracked"] == 1
+
+
+def test_regression_auth_error_not_retried(monkeypatch):
+    import smtplib
+    from src import mailer
+
+    calls = {"n": 0}
+
+    class FakeSSL:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def login(self, *a):
+            calls["n"] += 1
+            raise smtplib.SMTPAuthenticationError(535, b"bad")
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSSL)
+    msg = mailer.build_email_message(sender_name="A", sender_email="u@gmail.com", recipient_email="r@x.com", subject="s", body="b")
+    try:
+        mailer.transmit_gmail_smtp(gmail_address="u@gmail.com", gmail_app_password="p", msg=msg)
+        assert False
+    except smtplib.SMTPAuthenticationError:
+        pass
+    assert calls["n"] == 1
