@@ -616,17 +616,17 @@
             <h3>What would you like to work on?</h3>
             <p>Search verified openings, audit your Gmail inbox, verify HR domains, or drop a LinkedIn job screenshot directly from your phone.</p>
             <div class="prompt-grid">
-              <div class="prompt-chip" onclick="usePrompt('Search bioinformatics and genomics job openings in Delhi NCR with direct HR emails')">
-                <b>Discover Openings</b>Find Delhi NCR biotech roles with literal HR emails
+              <div class="prompt-chip" onclick="document.getElementById('chatCvFile').click()">
+                <b>Upload CV PDF &amp; Match</b>Upload your CV here to find jobs, internships &amp; research roles
+              </div>
+              <div class="prompt-chip" onclick="usePrompt('Find active full-time jobs, internships, and research associate openings matching my uploaded CV with direct HR or professor emails')">
+                <b>Discover Openings</b>Search roles &amp; internships tailored to your CV
+              </div>
+              <div class="prompt-chip" onclick="document.getElementById('shotFile').click()">
+                <b>Read Job Screenshot</b>Upload a LinkedIn job post from your gallery
               </div>
               <div class="prompt-chip" onclick="usePrompt('Check my Gmail inbox for any delivery bounces or HR replies')">
                 <b>Scan Gmail Inbox</b>Audit bounces and surface HR responses
-              </div>
-              <div class="prompt-chip" onclick="usePrompt('Show a summary of all my tracked jobs and daily send quota')">
-                <b>Pipeline Status</b>Check shortlisted, drafted, and sent counts
-              </div>
-              <div class="prompt-chip" onclick="document.getElementById('shotFile').click()">
-                <b>Read Screenshot</b>Upload a LinkedIn job post from your gallery
               </div>
             </div>
           </div>
@@ -635,14 +635,18 @@
         <div class="composer-wrap">
           <div class="shot-preview-bar" id="shotBar">
             <span id="shotName" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-            <button type="button" class="eye-btn" style="position:static;color:#fda4af;" onclick="clearShot()">&times;</button>
+            <button type="button" class="eye-btn" style="position:static;color:#fda4af;" onclick="clearChatAttachments()">&times;</button>
           </div>
           <div class="composer">
+            <div class="icon-btn" title="Upload your CV PDF to find matching jobs, internships & research openings">
+              <input type="file" id="chatCvFile" accept=".pdf" onchange="onChatCvPick()" />
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+            </div>
             <div class="icon-btn" title="Attach LinkedIn job screenshot">
               <input type="file" id="shotFile" accept="image/*" onchange="onShotPick()" />
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             </div>
-            <input type="text" id="chatMsg" placeholder="Ask anything or attach a LinkedIn job screenshot..." onkeydown="if(event.key==='Enter')sendChat()" />
+            <input type="text" id="chatMsg" placeholder="Upload CV PDF, drop a job screenshot, or ask for jobs / internships / research openings..." onkeydown="if(event.key==='Enter')sendChat()" />
             <button type="button" class="send-btn" onclick="sendChat()" title="Send">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
@@ -1062,11 +1066,24 @@ function resetSession() {
 function onShotPick() {
   const f = document.getElementById('shotFile').files[0];
   if (!f) return;
-  document.getElementById('shotName').textContent = `Screenshot attached: ${f.name}`;
+  document.getElementById('chatCvFile').value = '';
+  document.getElementById('shotName').textContent = `Job screenshot attached: ${f.name}`;
   document.getElementById('shotBar').style.display = 'flex';
 }
-function clearShot() {
+function onChatCvPick() {
+  const f = document.getElementById('chatCvFile').files[0];
+  if (!f) return;
+  if (f.size > 3 * 1024 * 1024) {
+    document.getElementById('chatCvFile').value = '';
+    return toast('CV PDF must be under 3 MB.');
+  }
   document.getElementById('shotFile').value = '';
+  document.getElementById('shotName').textContent = `CV PDF ready to parse & match: ${f.name}`;
+  document.getElementById('shotBar').style.display = 'flex';
+}
+function clearChatAttachments() {
+  document.getElementById('shotFile').value = '';
+  document.getElementById('chatCvFile').value = '';
   document.getElementById('shotBar').style.display = 'none';
 }
 function usePrompt(txt) {
@@ -1088,17 +1105,47 @@ function appendBubble(role, html) {
 async function sendChat() {
   const inp = document.getElementById('chatMsg');
   const shot = document.getElementById('shotFile').files[0];
-  const txt = inp.value.trim();
-  if (!txt && !shot) return;
+  const pdfFile = document.getElementById('chatCvFile').files[0];
+  let txt = inp.value.trim();
+  if (!txt && !shot && !pdfFile) return;
 
   let userHtml = '';
   if (shot) {
     const url = URL.createObjectURL(shot);
     userHtml += `<img class="shot-thumb" src="${url}" alt="screenshot" />`;
   }
+  if (pdfFile) {
+    userHtml += `<div style="margin-bottom:6px;"><span class="pill ok" style="background:#064e3b;color:#a7f3d0;border-color:#10b981;">CV PDF: ${esc(pdfFile.name)}</span></div>`;
+  }
+  if (!txt && pdfFile) {
+    txt = 'I just uploaded my CV PDF. Analyze my degree, skills, and projects, then search for active job opportunities, internships, and research/project associate openings matching my profile with direct HR or professor emails, verify MX records, and add verified openings to my Jobs tab.';
+  }
   userHtml += esc(txt || 'Extract job details & verify email from this screenshot.');
   appendBubble('user', userHtml);
   inp.value = '';
+  clearChatAttachments();
+
+  const pending = appendBubble('bot', '<span style="color:var(--text-dim);">' + (pdfFile ? 'Parsing CV PDF &amp; searching matching openings...' : 'Thinking &amp; running tools...') + '</span>');
+
+  // If user attached a CV PDF in Copilot chat, parse & sync it across Setup + Jobs automatically!
+  if (pdfFile) {
+    const cvFd = new FormData();
+    cvFd.append('file', pdfFile);
+    const rCv = await fetch('/api/parse-cv', {method: 'POST', body: cvFd});
+    const dCv = await rCv.json();
+    if (!rCv.ok) {
+      pending.innerHTML = fmtMarkdown(`CV upload failed: ${dCv.detail || 'Invalid PDF'}`);
+      return;
+    }
+    cvData = {cv_summary: dCv.cv_summary, cv_profile: dCv.cv_profile, cv_b64: dCv.cv_b64, filename: dCv.filename};
+    saveLocalJson(CV_KEY, cvData);
+    if (!cfg.sender_name && dCv.cv_summary.full_name) {
+      cfg.sender_name = dCv.cv_summary.full_name;
+      saveSessionJson(CFG_KEY, cfg);
+    }
+    refreshState();
+    toast(`CV synced from chat: ${dCv.cv_summary.full_name}`);
+  }
 
   const fd = new FormData();
   fd.append('message', txt);
@@ -1113,15 +1160,13 @@ async function sendChat() {
   fd.append('jobs_json', JSON.stringify(allJobs));
   fd.append('history_json', JSON.stringify(chatHistory.slice(-12)));
   if (shot) fd.append('screenshot', shot);
-  clearShot();
 
-  const pending = appendBubble('bot', '<span style="color:var(--text-dim);">Thinking &amp; running tools...</span>');
   const r = await fetch('/api/chat', {method: 'POST', body: fd});
   const d = await r.json();
   const replyTxt = d.reply || d.detail || 'Error';
   pending.innerHTML = fmtMarkdown(replyTxt);
 
-  chatHistory.push({role: 'user', text: txt || '[Screenshot]'});
+  chatHistory.push({role: 'user', text: txt || '[Attachment]'});
   chatHistory.push({role: 'model', text: replyTxt});
   chatHistory = chatHistory.slice(-20);
 
@@ -1138,7 +1183,7 @@ async function sendChat() {
     }
     if (added) {
       persistJobs();
-      toast(`Copilot added ${added} verified job(s) to your Jobs tab!`);
+      toast(`Copilot added ${added} verified opening(s) to your Jobs tab!`);
     }
   }
   refreshState();
