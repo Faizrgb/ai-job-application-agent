@@ -321,13 +321,13 @@ class AgentChatEngine:
         cv_prof = self._get_cv_profile()
         sys_prompt = SYSTEM_INSTRUCTION
         if cv_prof and cv_prof.full_name:
-            exp_preview = " | ".join((cv_prof.projects or cv_prof.experience or [])[:3])
+            exp_preview = " | ".join((getattr(cv_prof, "projects_and_research", None) or [])[:3])
             sys_prompt += (
                 f"\nCANDIDATE CV CONTEXT:\n"
                 f"- Name: {cv_prof.full_name}\n"
-                f"- Education: {' | '.join(cv_prof.education[:2])}\n"
-                f"- Skills: {', '.join(cv_prof.skills[:18])}\n"
-                f"- Projects / Experience: {exp_preview or 'See skills & degree'}\n"
+                f"- Education: {' | '.join((cv_prof.education or [])[:2])}\n"
+                f"- Skills: {', '.join((cv_prof.skills or [])[:18])}\n"
+                f"- Projects / Research: {exp_preview or 'See skills & degree'}\n"
             )
 
         last_err: Exception | None = None

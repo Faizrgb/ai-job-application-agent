@@ -107,17 +107,25 @@ def _make_ephemeral_settings(
 
 
 def _profile_from_dict(raw: dict[str, Any] | None) -> CVProfile:
-    if not raw:
-        return CVProfile(full_name="Candidate")
-    try:
-        return CVProfile.model_validate(raw)
-    except Exception:
-        return CVProfile(
-            full_name=str(raw.get("full_name") or "Candidate"),
-            education=list(raw.get("education") or []),
-            skills=list(raw.get("skills") or []),
-            summary=str(raw.get("summary") or ""),
-        )
+    data = raw if isinstance(raw, dict) else {}
+    merged = {
+        "sha256": str(data.get("sha256") or "stateless"),
+        "full_name": str(data.get("full_name") or "Candidate"),
+        "location": str(data.get("location") or ""),
+        "phone": str(data.get("phone") or ""),
+        "email": str(data.get("email") or ""),
+        "linkedin": str(data.get("linkedin") or ""),
+        "github": str(data.get("github") or ""),
+        "summary": str(data.get("summary") or ""),
+        "education": list(data.get("education") or []),
+        "projects_and_research": list(data.get("projects_and_research") or data.get("projects") or []),
+        "skills": list(data.get("skills") or []),
+        "publications": list(data.get("publications") or []),
+        "certifications": list(data.get("certifications") or []),
+        "research_interests": list(data.get("research_interests") or []),
+        "raw_text": str(data.get("raw_text") or ""),
+    }
+    return CVProfile.model_validate(merged)
 
 
 def _format_smtp_error(exc: Exception) -> str:
