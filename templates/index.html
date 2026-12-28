@@ -416,7 +416,7 @@
     <div class="sidebar-status">
       <div class="st-row"><span><span class="dot off" id="dotCv"></span>CV PDF</span><span id="lblCv" style="color:var(--text);">Missing</span></div>
       <div class="st-row"><span><span class="dot off" id="dotGem"></span>Gemini AI</span><span id="lblGem">Zero-Key</span></div>
-      <div class="st-row"><span><span class="dot off" id="dotMail"></span>Email API</span><span id="lblMail">Not Set</span></div>
+      <div class="st-row"><span><span class="dot off" id="dotMail"></span>Gmail SMTP</span><span id="lblMail">Not Set</span></div>
       <div class="st-row"><span><span class="dot warn" id="dotMode"></span>Mode</span><span id="lblMode">Dry-Run</span></div>
       <div style="margin-top:4px;">
         <div class="st-row" style="font-size:11px;"><span>Daily Quota</span><span class="mono" id="lblQuota">0 / 20</span></div>
@@ -433,11 +433,11 @@
       <div class="page-head">
         <div>
           <h1 class="page-title">Workspace Setup</h1>
-          <p class="page-desc">No login or Google passwords required &mdash; just upload your CV and paste your own free API keys.</p>
+          <p class="page-desc">100% private &amp; stateless &mdash; your CV, keys, and jobs stay in your browser and never touch a shared server database.</p>
         </div>
         <a class="btn" href="/guide" target="_blank">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-          Get Free Keys (60s) &nearr;
+          Setup Guide &nearr;
         </a>
       </div>
 
@@ -456,7 +456,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           </div>
           <div class="dz-title">Click to upload or drop your CV PDF</div>
-          <div class="dz-sub">PDF up to 10 MB &middot; Raw bytes preserved untouched</div>
+          <div class="dz-sub">PDF up to 3 MB &middot; Raw bytes preserved untouched</div>
         </div>
         <div class="cv-parsed" id="cvParsedBox">
           <div>
@@ -743,21 +743,21 @@
           </div>
         </div>
         <div class="export-grid">
-          <a class="export-card" href="/api/export/pdf" target="_blank">
+          <button type="button" class="export-card" style="text-align:left;cursor:pointer;" onclick="downloadReport('pdf')">
             <span class="export-tag">.PDF REPORT</span>
             <strong style="font-size:14px;">Print-Ready PDF</strong>
             <span style="font-size:12px;color:var(--text-sec);">Best for reading on phone or sharing via WhatsApp.</span>
-          </a>
-          <a class="export-card" href="/api/export/docx" target="_blank">
+          </button>
+          <button type="button" class="export-card" style="text-align:left;cursor:pointer;" onclick="downloadReport('docx')">
             <span class="export-tag" style="color:#c4b5fd;">.DOCX DOCUMENT</span>
             <strong style="font-size:14px;">Microsoft Word</strong>
             <span style="font-size:12px;color:var(--text-sec);">Editable structured document for Word &amp; Google Docs.</span>
-          </a>
-          <a class="export-card" href="/api/export/xlsx" target="_blank">
+          </button>
+          <button type="button" class="export-card" style="text-align:left;cursor:pointer;" onclick="downloadReport('xlsx')">
             <span class="export-tag" style="color:#fcd34d;">.XLSX WORKBOOK</span>
             <strong style="font-size:14px;">Multi-Sheet Excel</strong>
             <span style="font-size:12px;color:var(--text-sec);">Separated sheets for Sent, Private Jobs &amp; Academic.</span>
-          </a>
+          </button>
         </div>
       </div>
     </section>
@@ -788,9 +788,46 @@
 <div class="toast" id="toast"></div>
 
 <script>
-let allJobs = [];
+// Stateless browser-local state (zero server RAM dependency -> works flawlessly on Vercel Free & Local!)
+const CFG_KEY = 'os_cfg_v3';
+const CV_KEY = 'os_cv_v3';
+const JOBS_KEY = 'os_jobs_v3';
+const SENT_DAY_KEY = 'os_sent_day_v3';
+
+let cfg = loadSessionJson(CFG_KEY, {
+  gemini_api_key: '',
+  gemini_model: 'gemini-3.5-flash-lite',
+  gmail_address: '',
+  gmail_app_password: '',
+  sender_name: '',
+  daily_send_limit: 20,
+  dry_run: true,
+});
+let cvData = loadLocalJson(CV_KEY, null);
+let allJobs = loadLocalJson(JOBS_KEY, []);
+let chatHistory = [];
 const selectedIds = new Set();
 let testCountVal = 5;
+let stopSendRequested = false;
+let isSendingBatch = false;
+
+function loadSessionJson(k, fb) { try { const v = sessionStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } }
+function saveSessionJson(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} }
+function loadLocalJson(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch { return fb; } }
+function saveLocalJson(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+
+function todayKey() { return new Date().toISOString().slice(0, 10); }
+function getSentToday() {
+  const d = loadLocalJson(SENT_DAY_KEY, {date: todayKey(), count: 0});
+  return d.date === todayKey() ? (d.count || 0) : 0;
+}
+function incSentToday() {
+  const n = getSentToday() + 1;
+  saveLocalJson(SENT_DAY_KEY, {date: todayKey(), count: n});
+  return n;
+}
+function nextJobId() { return allJobs.reduce((m, j) => Math.max(m, Number(j.id) || 0), 0) + 1; }
+function persistJobs() { saveLocalJson(JOBS_KEY, allJobs); }
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -837,58 +874,76 @@ function toggleAddDrawer() {
 }
 
 async function loadModels(showMsg = false) {
-  const r = await fetch('/api/models'); const d = await r.json();
+  const r = await fetch('/api/models', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({gemini_api_key: cfg.gemini_api_key || '', selected: cfg.gemini_model || 'gemini-3.5-flash-lite'}),
+  });
+  const d = await r.json();
   const sel = document.getElementById('geminiModel');
   sel.innerHTML = d.models.map(m => `<option value="${esc(m.id)}" ${m.id === d.selected ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
   if (!Array.from(sel.options).some(o => o.value === d.selected) && sel.options.length) sel.selectedIndex = 0;
-  document.getElementById('chatModelBadge').textContent = sel.value || d.selected;
+  document.getElementById('chatModelBadge').textContent = cfg.gemini_api_key ? (sel.value || d.selected) : 'Zero-Key Mode';
   if (showMsg) toast(d.live_fetched ? `Loaded ${d.models.length} live Gemini models from your key` : 'Showing curated Gemini models (save API key to refresh live)');
 }
 
-async function refreshState() {
-  const r = await fetch('/api/state'); const s = await r.json();
-  document.getElementById('dotCv').className = 'dot ' + (s.cv_uploaded ? 'ok' : 'warn');
-  document.getElementById('lblCv').textContent = s.cv_uploaded ? 'Ready' : 'Missing';
-  document.getElementById('dotGem').className = 'dot ' + (s.has_gemini_key ? 'ok' : 'off');
-  document.getElementById('lblGem').textContent = s.has_gemini_key ? 'Connected' : 'Zero-Key';
-  document.getElementById('dotMail').className = 'dot ' + (s.has_gmail ? 'ok' : 'off');
-  document.getElementById('lblMail').textContent = s.has_gmail ? 'Ready' : 'Not Set';
-  document.getElementById('dotMode').className = 'dot ' + (s.dry_run ? 'warn' : 'ok');
-  document.getElementById('lblMode').textContent = s.dry_run ? 'Dry-Run' : 'Live Send';
-  document.getElementById('lblQuota').textContent = `${s.sent_today} / ${s.daily_send_limit}`;
-  document.getElementById('quotaFill').style.width = Math.min(100, Math.round((s.sent_today / Math.max(1, s.daily_send_limit)) * 100)) + '%';
-  document.getElementById('navJobCount').textContent = s.total_jobs;
+function refreshState() {
+  const hasCv = Boolean(cvData && cvData.cv_summary && cvData.cv_summary.full_name);
+  const hasGem = Boolean(cfg.gemini_api_key);
+  const hasMail = Boolean(cfg.gmail_address && cfg.gmail_app_password);
+  const sentToday = getSentToday();
+  const cap = cfg.daily_send_limit || 20;
 
-  document.getElementById('mSubStatus').textContent = s.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
-  document.getElementById('mQuotaPill').textContent = `${s.sent_today}/${s.daily_send_limit}`;
-  document.getElementById('chatModelBadge').textContent = s.has_gemini_key ? s.gemini_model : 'Zero-Key Mode';
+  document.getElementById('dotCv').className = 'dot ' + (hasCv ? 'ok' : 'warn');
+  document.getElementById('lblCv').textContent = hasCv ? 'Ready' : 'Missing';
+  document.getElementById('dotGem').className = 'dot ' + (hasGem ? 'ok' : 'off');
+  document.getElementById('lblGem').textContent = hasGem ? 'Connected' : 'Zero-Key';
+  document.getElementById('dotMail').className = 'dot ' + (hasMail ? 'ok' : 'off');
+  document.getElementById('lblMail').textContent = hasMail ? 'Ready' : 'Not Set';
+  document.getElementById('dotMode').className = 'dot ' + (cfg.dry_run ? 'warn' : 'ok');
+  document.getElementById('lblMode').textContent = cfg.dry_run ? 'Dry-Run' : 'Live Send';
+  document.getElementById('lblQuota').textContent = `${sentToday} / ${cap}`;
+  document.getElementById('quotaFill').style.width = Math.min(100, Math.round((sentToday / Math.max(1, cap)) * 100)) + '%';
+  document.getElementById('navJobCount').textContent = allJobs.length;
 
-  document.getElementById('dryRun').checked = s.dry_run;
-  document.getElementById('dailyCap').value = s.daily_send_limit;
-  document.getElementById('dailyCapRange').value = s.daily_send_limit;
-  if (s.gmail_address) document.getElementById('gmailAddr').value = s.gmail_address;
-  if (s.sender_name) document.getElementById('senderName').value = s.sender_name;
+  document.getElementById('mSubStatus').textContent = cfg.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
+  document.getElementById('mQuotaPill').textContent = `${sentToday}/${cap}`;
+  document.getElementById('chatModelBadge').textContent = hasGem ? (cfg.gemini_model || 'gemini-3.5-flash-lite') : 'Zero-Key Mode';
+
+  document.getElementById('dryRun').checked = Boolean(cfg.dry_run);
+  document.getElementById('dailyCap').value = cap;
+  document.getElementById('dailyCapRange').value = cap;
+  if (cfg.gmail_address) document.getElementById('gmailAddr').value = cfg.gmail_address;
+  if (cfg.sender_name) document.getElementById('senderName').value = cfg.sender_name;
 
   const cvPill = document.getElementById('cvStatusPill');
-  if (s.cv_uploaded && s.cv_summary && s.cv_summary.full_name) {
+  if (hasCv) {
     cvPill.className = 'pill ok'; cvPill.textContent = 'Parsed & Verified';
     document.getElementById('cvParsedBox').style.display = 'flex';
-    document.getElementById('cvParsedName').textContent = `${s.cv_summary.full_name} — ${s.cv_summary.filename}`;
-    document.getElementById('cvParsedMeta').textContent = (s.cv_summary.education || []).join(' • ') || 'CV PDF loaded read-only';
-    document.getElementById('cvSkills').innerHTML = (s.cv_summary.skills || []).slice(0, 8).map(sk => `<span class="chip">${esc(sk)}</span>`).join('');
+    document.getElementById('cvParsedName').textContent = `${cvData.cv_summary.full_name} — ${cvData.cv_summary.filename}`;
+    document.getElementById('cvParsedMeta').textContent = (cvData.cv_summary.education || []).join(' • ') || 'CV PDF loaded read-only';
+    document.getElementById('cvSkills').innerHTML = (cvData.cv_summary.skills || []).slice(0, 8).map(sk => `<span class="chip">${esc(sk)}</span>`).join('');
   } else {
     cvPill.className = 'pill warn'; cvPill.textContent = 'Upload Required';
+    document.getElementById('cvParsedBox').style.display = 'none';
   }
 }
 
 async function uploadCV() {
   const f = document.getElementById('cvFile').files[0];
   if (!f) return;
+  if (f.size > 3 * 1024 * 1024) return toast('CV PDF must be under 3 MB for serverless upload.');
   const fd = new FormData(); fd.append('file', f);
   toast('Parsing CV PDF...');
-  const r = await fetch('/api/upload-cv', {method: 'POST', body: fd});
+  const r = await fetch('/api/parse-cv', {method: 'POST', body: fd});
   const d = await r.json();
   if (!r.ok) return toast(d.detail || 'Upload failed');
+  cvData = {cv_summary: d.cv_summary, cv_profile: d.cv_profile, cv_b64: d.cv_b64, filename: d.filename};
+  saveLocalJson(CV_KEY, cvData);
+  if (!cfg.sender_name && d.cv_summary.full_name) {
+    cfg.sender_name = d.cv_summary.full_name;
+    saveSessionJson(CFG_KEY, cfg);
+  }
   toast(`CV loaded: ${d.cv_summary.full_name}`);
   refreshState();
 }
@@ -896,60 +951,111 @@ async function uploadCV() {
 async function saveSetup() {
   const capVal = Math.max(1, Math.min(40, parseInt(document.getElementById('dailyCap').value, 10) || 20));
   const rawGem = document.getElementById('geminiKey').value.trim();
-  const body = {
-    gemini_api_key: rawGem,
-    gemini_model: document.getElementById('geminiModel').value || 'gemini-3.5-flash-lite',
-    gmail_address: document.getElementById('gmailAddr').value.trim(),
-    gmail_app_password: document.getElementById('gmailPass').value.trim(),
-    sender_name: document.getElementById('senderName').value.trim(),
-    daily_send_limit: capVal,
-    dry_run: document.getElementById('dryRun').checked,
-  };
-  const r = await fetch('/api/setup', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  const d = await r.json();
-  if (!r.ok) return toast(d.detail || 'Save failed');
+  const rawPass = document.getElementById('gmailPass').value.replace(/\s+/g, '').trim();
+  if (rawGem) cfg.gemini_api_key = rawGem;
+  if (rawPass) cfg.gmail_app_password = rawPass;
+  cfg.gemini_model = document.getElementById('geminiModel').value || cfg.gemini_model || 'gemini-3.5-flash-lite';
+  cfg.gmail_address = document.getElementById('gmailAddr').value.trim() || cfg.gmail_address;
+  cfg.sender_name = document.getElementById('senderName').value.trim() || cfg.sender_name;
+  cfg.daily_send_limit = capVal;
+  cfg.dry_run = document.getElementById('dryRun').checked;
+  saveSessionJson(CFG_KEY, cfg);
+
   document.getElementById('geminiKey').value = '';
   document.getElementById('gmailPass').value = '';
-  toast('Settings saved in session RAM');
-  await refreshState();
+  toast('Settings saved securely in browser session');
+  refreshState();
   if (rawGem) await loadModels(true);
 }
 
 async function runSampleTest() {
   const testEmail = document.getElementById('testEmail').value.trim();
   const topic = document.getElementById('testTopic').value.trim() || 'Junior Bioinformatics Analyst';
-  const sampleCompany = document.getElementById('testCompany').value.trim();
+  const baseOrg = document.getElementById('testCompany').value.trim();
   if (!testEmail || !testEmail.includes('@')) return toast('Enter a valid test recipient email first.');
+  if (!cfg.gmail_address || !cfg.gmail_app_password) {
+    return toast('Enter your Gmail Address + 16-char Gmail App Password in Step 2 and click Save Settings first.');
+  }
   if (!confirm(`Draft & send ${testCountVal} CV-tailored sample email(s) for "${topic}" to ${testEmail}?`)) return;
+
+  const sampleOrgs = [
+    'Apex Genomics Labs', 'Helix Biotech Research', 'NovaBio Diagnostics', 'Veritas Life Sciences',
+    'CuraGenomics India', 'Orion Computational Biology', 'BioAxis Therapeutics', 'Synapse Molecular Labs',
+    'Meridian Pharma R&D', 'Vanguard Precision Health',
+  ];
   const btn = document.getElementById('btnTestSend');
   const out = document.getElementById('testOut');
-  btn.disabled = true; btn.textContent = `Drafting & sending ${testCountVal} sample(s)...`;
-  out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting ${testCountVal} role-tailored email(s) for <strong>${esc(topic)}</strong> and sending via HTTPS Email API...</div>`;
+  btn.disabled = true;
+  const details = [];
+  let sentCount = 0;
+
   try {
-    const r = await fetch('/api/test-send', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({test_email: testEmail, topic, sample_company: sampleCompany, count: testCountVal}),
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      out.innerHTML = `<div class="log-box" style="border-color:var(--rose-bd);color:#fda4af;">${esc(d.detail || 'Test failed')}</div>`;
-      toast(d.detail || 'Test failed');
-    } else {
-      out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);">
-        <div style="color:#6ee7b7;font-weight:600;margin-bottom:6px;">Delivered ${d.sent}/${d.requested} tailored sample emails for "${esc(d.topic)}" to ${esc(d.recipient)} (CV PDF Attached: ${d.cv_attached ? 'Yes' : 'No'})</div>
-        ${d.details.map(x => `<details class="draft-acc"><summary>#${x.index} &middot; ${esc(x.subject)}</summary><div class="draft-body">${esc(x.body || '')}</div></details>`).join('')}
-      </div>`;
-      toast(`Sent ${d.sent}/${d.requested} sample emails!`);
+    for (let i = 0; i < testCountVal; i++) {
+      const org = (baseOrg && testCountVal === 1) ? baseOrg : (baseOrg ? `${baseOrg} (Sample #${i + 1})` : sampleOrgs[i % sampleOrgs.length]);
+      btn.textContent = `Sending ${i + 1}/${testCountVal}...`;
+      out.innerHTML = `<div class="log-box" style="color:var(--text-sec);">Drafting &amp; sending sample <strong>${i + 1}/${testCountVal}</strong> for <strong>${esc(topic)}</strong> to ${esc(testEmail)}...</div>`;
+
+      // 1. Draft tailored email for this role/topic
+      const rDraft = await fetch('/api/draft-one', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          gemini_api_key: cfg.gemini_api_key || '',
+          gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
+          cv_profile: (cvData && cvData.cv_profile) ? cvData.cv_profile : {full_name: cfg.sender_name || 'Candidate'},
+          organization: org,
+          role: topic,
+          contact_name: 'Hiring Team',
+          contact_email: testEmail,
+          requirements: `Target role/topic: ${topic}`,
+          subject_prefix: `[Test ${i + 1}/${testCountVal}] `,
+        }),
+      });
+      const dDraft = await rDraft.json();
+      if (!rDraft.ok) throw new Error(dDraft.detail || 'Draft failed');
+
+      // 2. Send 1 email synchronously with exact unaltered CV PDF attached (fast ~2s Vercel call!)
+      const rSend = await fetch('/api/send-one', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          gmail_address: cfg.gmail_address,
+          gmail_app_password: cfg.gmail_app_password,
+          sender_name: cfg.sender_name || (cvData && cvData.cv_summary ? cvData.cv_summary.full_name : '') || 'Candidate',
+          recipient_email: testEmail,
+          subject: dDraft.subject,
+          body: dDraft.body,
+          cv_b64: cvData ? (cvData.cv_b64 || '') : '',
+          cv_filename: cvData ? (cvData.filename || 'CV.pdf') : 'CV.pdf',
+          dry_run: false,
+        }),
+      });
+      const dSend = await rSend.json();
+      if (!rSend.ok) throw new Error(dSend.detail || 'Send failed');
+
+      sentCount++;
+      details.push({index: i + 1, subject: dDraft.subject, body: dDraft.body});
+      if (i < testCountVal - 1) await new Promise(res => setTimeout(res, 1200));
     }
+
+    out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);">
+      <div style="color:#6ee7b7;font-weight:600;margin-bottom:6px;">Delivered ${sentCount}/${testCountVal} tailored sample emails for "${esc(topic)}" to ${esc(testEmail)} (CV PDF Attached: ${cvData && cvData.cv_b64 ? 'Yes' : 'No'})</div>
+      ${details.map(x => `<details class="draft-acc"><summary>#${x.index} &middot; ${esc(x.subject)}</summary><div class="draft-body">${esc(x.body || '')}</div></details>`).join('')}
+    </div>`;
+    toast(`Delivered ${sentCount}/${testCountVal} sample emails!`);
+  } catch (err) {
+    out.innerHTML = `<div class="log-box" style="border-color:var(--rose-bd);color:#fda4af;">${esc(err.message || 'Test send failed')} (Delivered before error: ${sentCount}/${testCountVal})</div>`;
+    toast(err.message || 'Test failed');
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Draft &amp; Send Sample Test Emails';
   }
 }
 
-async function resetSession() {
-  if (!confirm('Clear all credentials, CV, and jobs in this session?')) return;
-  await fetch('/api/reset-session', {method: 'POST'});
+function resetSession() {
+  if (!confirm('Clear all credentials, CV, and jobs stored in this browser?')) return;
+  sessionStorage.removeItem(CFG_KEY);
+  localStorage.removeItem(CV_KEY);
+  localStorage.removeItem(JOBS_KEY);
+  localStorage.removeItem(SENT_DAY_KEY);
   location.reload();
 }
 
@@ -994,20 +1100,51 @@ async function sendChat() {
   appendBubble('user', userHtml);
   inp.value = '';
 
-  const fd = new FormData(); fd.append('message', txt);
+  const fd = new FormData();
+  fd.append('message', txt);
+  fd.append('gemini_api_key', cfg.gemini_api_key || '');
+  fd.append('gemini_model', cfg.gemini_model || 'gemini-3.5-flash-lite');
+  fd.append('gmail_address', cfg.gmail_address || '');
+  fd.append('gmail_app_password', cfg.gmail_app_password || '');
+  fd.append('sender_name', cfg.sender_name || '');
+  fd.append('daily_send_limit', String(cfg.daily_send_limit || 20));
+  fd.append('dry_run', String(Boolean(cfg.dry_run)));
+  fd.append('cv_profile_json', JSON.stringify(cvData ? cvData.cv_profile : {}));
+  fd.append('jobs_json', JSON.stringify(allJobs));
+  fd.append('history_json', JSON.stringify(chatHistory.slice(-12)));
   if (shot) fd.append('screenshot', shot);
   clearShot();
 
   const pending = appendBubble('bot', '<span style="color:var(--text-dim);">Thinking &amp; running tools...</span>');
   const r = await fetch('/api/chat', {method: 'POST', body: fd});
   const d = await r.json();
-  pending.innerHTML = fmtMarkdown(d.reply || d.detail || 'Error');
+  const replyTxt = d.reply || d.detail || 'Error';
+  pending.innerHTML = fmtMarkdown(replyTxt);
+
+  chatHistory.push({role: 'user', text: txt || '[Screenshot]'});
+  chatHistory.push({role: 'model', text: replyTxt});
+  chatHistory = chatHistory.slice(-20);
+
+  if (Array.isArray(d.added_jobs) && d.added_jobs.length) {
+    const seen = new Set(allJobs.map(x => (x.email || '').toLowerCase()));
+    let added = 0;
+    for (const nj of d.added_jobs) {
+      const em = (nj.email || '').toLowerCase();
+      if (em && !seen.has(em)) {
+        seen.add(em);
+        allJobs.unshift({...nj, id: nextJobId()});
+        added++;
+      }
+    }
+    if (added) {
+      persistJobs();
+      toast(`Copilot added ${added} verified job(s) to your Jobs tab!`);
+    }
+  }
   refreshState();
 }
 
-async function loadJobs() {
-  const r = await fetch('/api/jobs'); const d = await r.json();
-  allJobs = d.jobs || [];
+function loadJobs() {
   document.getElementById('kTotal').textContent = allJobs.length;
   document.getElementById('kReady').textContent = allJobs.filter(x => x.status === 'shortlisted').length;
   document.getElementById('kDrafted').textContent = allJobs.filter(x => x.status === 'drafted').length;
@@ -1075,29 +1212,53 @@ function clearSelection() {
   renderJobs();
 }
 
-async function deleteJob(id) {
+function deleteJob(id) {
   if (!confirm(`Remove job #${id} from your shortlist?`)) return;
-  const r = await fetch('/api/jobs/' + id, {method: 'DELETE'});
-  const d = await r.json();
-  if (!r.ok) return toast(d.detail || 'Delete failed');
+  allJobs = allJobs.filter(j => j.id !== id);
   selectedIds.delete(id);
+  persistJobs();
   toast(`Removed #${id}`);
   loadJobs(); refreshState();
 }
 
 async function addManualJob() {
-  const payload = {
-    organization: document.getElementById('mOrg').value,
-    role: document.getElementById('mRole').value,
-    contact_email: document.getElementById('mEmail').value,
-    location: document.getElementById('mLoc').value,
-    salary: document.getElementById('mSalary').value,
-    address_or_phone: document.getElementById('mAddr').value,
-  };
-  const r = await fetch('/api/jobs/add', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)});
+  const org = document.getElementById('mOrg').value.trim();
+  const role = document.getElementById('mRole').value.trim();
+  const rawEmail = document.getElementById('mEmail').value.trim();
+  if (!org || !role || !rawEmail) return toast('Organization, Role, and Email are required.');
+
+  const r = await fetch('/api/verify-mx', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({email: rawEmail}),
+  });
   const d = await r.json();
-  if (!r.ok) return toast(d.detail || 'Add failed');
-  toast(`MX verified (${d.mx_host}) — added #${d.id}`);
+  if (!r.ok) return toast(d.detail || 'MX check failed');
+
+  if (allJobs.some(j => (j.email || '').toLowerCase() === d.email.toLowerCase())) {
+    return toast(`Duplicate blocked: ${d.email} is already in your tracker.`);
+  }
+
+  const newJob = {
+    id: nextJobId(),
+    status: 'shortlisted',
+    approval_status: 'PENDING',
+    track: 'private_job',
+    organization: org,
+    role,
+    email: d.email,
+    contact_name: '',
+    location: document.getElementById('mLoc').value.trim() || 'India',
+    salary: document.getElementById('mSalary').value.trim() || 'Not disclosed',
+    address: document.getElementById('mAddr').value.trim(),
+    requirements: '',
+    url: '',
+    subject: '',
+    body: '',
+    sent_at: '',
+  };
+  allJobs.unshift(newJob);
+  persistJobs();
+  toast(`MX verified (${d.mx_host}) — added #${newJob.id}`);
   ['mOrg','mRole','mEmail','mLoc','mSalary','mAddr'].forEach(i => document.getElementById(i).value = '');
   toggleAddDrawer(); loadJobs(); refreshState();
 }
@@ -1105,77 +1266,182 @@ async function addManualJob() {
 async function draftSelected() {
   const ids = Array.from(selectedIds);
   if (!ids.length) return toast('Tick at least one job first.');
+  if (!cvData || !cvData.cv_profile) return toast('Upload your CV PDF in Step 1 first.');
   toast(`Drafting ${ids.length} tailored email(s)...`);
-  const r = await fetch('/api/jobs/draft', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids})});
-  const d = await r.json();
-  if (!r.ok) return toast(d.detail || 'Draft failed');
-  toast(`Drafted ${d.drafted} email(s) — expand previews to review`);
-  loadJobs(); refreshState();
-}
 
-let pollTimer = null;
-function updateSendBanner(st) {
-  const box = document.getElementById('sendProgressBox');
-  if (!st || (!st.running && !st.current_note)) { box.style.display = 'none'; return; }
-  box.style.display = 'block';
-  const pct = st.total ? Math.round((st.processed / st.total) * 100) : 0;
-  document.getElementById('sendProgBar').style.width = pct + '%';
-  document.getElementById('sendProgTitle').textContent = st.running
-    ? (st.dry_run ? 'Simulating Dry-Run...' : `Live Sending (${st.sent}/${st.total} sent)`)
-    : (st.dry_run ? 'Dry-Run Simulation Finished' : 'Outreach Batch Finished');
-  document.getElementById('sendProgNote').textContent = st.current_note || '';
-  document.getElementById('btnStopSend').style.display = st.running ? 'inline-flex' : 'none';
-}
-
-function startSendPolling() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
-    const r = await fetch('/api/jobs/send-status'); const st = await r.json();
-    updateSendBanner(st);
-    if (!st.running) {
-      clearInterval(pollTimer);
-      loadJobs(); refreshState();
-      toast(st.current_note || 'Batch finished');
+  let drafted = 0;
+  for (const jid of ids) {
+    const job = allJobs.find(x => x.id === jid);
+    if (!job || job.status === 'sent') continue;
+    const r = await fetch('/api/draft-one', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        gemini_api_key: cfg.gemini_api_key || '',
+        gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
+        cv_profile: cvData.cv_profile,
+        organization: job.organization,
+        role: job.role,
+        contact_email: job.email,
+        contact_name: job.contact_name || '',
+        location: job.location || 'India',
+        salary: job.salary || 'Not disclosed',
+        requirements: job.requirements || '',
+        track: job.track || 'private_job',
+      }),
+    });
+    const d = await r.json();
+    if (r.ok) {
+      job.subject = d.subject;
+      job.body = d.body;
+      job.status = 'drafted';
+      job.approval_status = 'YES';
+      drafted++;
+      persistJobs();
+      loadJobs();
     }
-  }, 2000);
+  }
+  toast(`Drafted ${drafted} email(s) — expand previews to review`);
+  refreshState();
 }
 
-async function stopSending() {
-  await fetch('/api/jobs/send-stop', {method: 'POST'});
+function updateSendBanner({running, dryRun, total, processed, sent, note}) {
+  const box = document.getElementById('sendProgressBox');
+  box.style.display = 'block';
+  const pct = total ? Math.round((processed / total) * 100) : 0;
+  document.getElementById('sendProgBar').style.width = pct + '%';
+  document.getElementById('sendProgTitle').textContent = running
+    ? (dryRun ? `Simulating Dry-Run (${processed}/${total})...` : `Live Sending (${sent}/${total} sent)`)
+    : (dryRun ? 'Dry-Run Simulation Finished' : 'Outreach Batch Finished');
+  document.getElementById('sendProgNote').textContent = note || '';
+  document.getElementById('btnStopSend').style.display = running ? 'inline-flex' : 'none';
+}
+
+function stopSending() {
+  stopSendRequested = true;
   toast('Stop requested — halting safely...');
 }
 
 async function sendSelected() {
+  if (isSendingBatch) return toast('A send batch is already running.');
   const ids = Array.from(selectedIds);
   if (!ids.length) return toast('Tick at least one job first.');
-  if (!confirm(`Process ${ids.length} ticked email(s)? (Respects your Dry-Run toggle and daily cap.)`)) return;
-  const r = await fetch('/api/jobs/send', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids})});
-  const d = await r.json();
-  if (!r.ok) return toast(d.detail || 'Send failed');
-  updateSendBanner(d.summary);
+  if (!cvData || !cvData.cv_b64) return toast('Upload your CV PDF in Step 1 first.');
+  if (!cfg.dry_run && (!cfg.gmail_address || !cfg.gmail_app_password)) {
+    return toast('Enter your Gmail Address + 16-char App Password in Setup before live sending.');
+  }
+  if (!confirm(`Process ${ids.length} ticked email(s)? (Mode: ${cfg.dry_run ? 'DRY-RUN SIMULATION' : 'LIVE GMAIL SEND'})`)) return;
+
+  const cap = cfg.daily_send_limit || 20;
+  const remaining = cfg.dry_run ? ids.length : Math.max(0, cap - getSentToday());
+  if (!cfg.dry_run && remaining <= 0) return toast(`Daily cap reached (${getSentToday()}/${cap}).`);
+
+  const workIds = ids.slice(0, remaining);
   selectedIds.clear();
-  if (d.started_async) {
-    toast('Background sending started — watch live progress bar!');
-    startSendPolling();
-  } else {
-    toast(d.summary.current_note || 'Dry-Run simulated!');
+  isSendingBatch = true;
+  stopSendRequested = false;
+
+  let processed = 0, sent = 0, simulated = 0, failed = 0;
+  try {
+    for (let idx = 0; idx < workIds.length; idx++) {
+      if (stopSendRequested) {
+        updateSendBanner({running: false, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: 'Stopped safely by user.'});
+        return;
+      }
+      const job = allJobs.find(x => x.id === workIds[idx]);
+      if (!job || job.status === 'sent') { processed++; continue; }
+
+      if (!job.body) {
+        updateSendBanner({running: true, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: `Drafting email for ${job.organization}...`});
+        const rD = await fetch('/api/draft-one', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            gemini_api_key: cfg.gemini_api_key || '',
+            gemini_model: cfg.gemini_model || 'gemini-3.5-flash-lite',
+            cv_profile: cvData.cv_profile,
+            organization: job.organization,
+            role: job.role,
+            contact_email: job.email,
+            contact_name: job.contact_name || '',
+            location: job.location || 'India',
+            salary: job.salary || 'Not disclosed',
+            requirements: job.requirements || '',
+            track: job.track || 'private_job',
+          }),
+        });
+        const dD = await rD.json();
+        if (rD.ok) { job.subject = dD.subject; job.body = dD.body; job.status = 'drafted'; persistJobs(); }
+      }
+
+      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: `${cfg.dry_run ? '[Dry-Run] Simulating' : 'Sending'} ${idx + 1}/${workIds.length}: ${job.organization} (${job.email})...`});
+      const rS = await fetch('/api/send-one', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          gmail_address: cfg.gmail_address || '',
+          gmail_app_password: cfg.gmail_app_password || '',
+          sender_name: cfg.sender_name || cvData.cv_summary.full_name || 'Candidate',
+          recipient_email: job.email,
+          subject: job.subject,
+          body: job.body,
+          cv_b64: cvData.cv_b64,
+          cv_filename: cvData.filename || 'CV.pdf',
+          dry_run: Boolean(cfg.dry_run),
+        }),
+      });
+      const dS = await rS.json();
+      if (rS.ok) {
+        if (cfg.dry_run) {
+          simulated++;
+        } else {
+          job.status = 'sent';
+          job.sent_at = new Date().toISOString();
+          sent++;
+          incSentToday();
+          persistJobs();
+        }
+      } else {
+        failed++;
+        toast(`Failed on ${job.organization}: ${dS.detail || 'SMTP error'}`);
+      }
+      processed++;
+      loadJobs(); refreshState();
+
+      // Safe human-like delay (35-75s) between live sends, cancellable every second
+      if (!cfg.dry_run && idx < workIds.length - 1 && !stopSendRequested) {
+        const delay = Math.floor(35 + Math.random() * 40);
+        for (let rem = delay; rem > 0 && !stopSendRequested; rem--) {
+          updateSendBanner({running: true, dryRun: false, total: workIds.length, processed, sent, note: `Sent ${sent}/${workIds.length} · Safe anti-spam delay: ${rem}s before next send...`});
+          await new Promise(res => setTimeout(res, 1000));
+        }
+      }
+    }
+
+    const doneNote = cfg.dry_run
+      ? `Dry-Run complete: simulated ${simulated} email(s). Turn Dry-Run OFF in Setup to send live.`
+      : `Complete: ${sent} sent, ${failed} failed.`;
+    updateSendBanner({running: false, dryRun: cfg.dry_run, total: workIds.length, processed, sent, note: doneNote});
+    toast(doneNote);
+  } finally {
+    isSendingBatch = false;
     loadJobs(); refreshState();
   }
 }
 
 async function runAudit() {
+  if (!cfg.gmail_address || !cfg.gmail_app_password) {
+    return toast('Enter your Gmail Address + 16-char App Password in Setup first.');
+  }
   const btn = document.getElementById('btnAudit');
   const out = document.getElementById('auditOut');
-  btn.disabled = true; btn.textContent = 'Checking...';
-  out.textContent = 'Checking delivery status...';
+  btn.disabled = true; btn.textContent = 'Scanning...';
+  out.textContent = 'Running fast read-only IMAP scan across All Mail, Spam & Trash...';
   try {
-    const r = await fetch('/api/gmail-audit', {method: 'POST'});
+    const sentEmails = allJobs.filter(j => j.status === 'sent').map(j => ({id: j.id, email: j.email, organization: j.organization}));
+    const r = await fetch('/api/gmail-audit', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({gmail_address: cfg.gmail_address, gmail_app_password: cfg.gmail_app_password, sent_emails: sentEmails, days_back: 14}),
+    });
     const d = await r.json();
     if (!r.ok) { out.innerHTML = `<span style="color:#fda4af;">${esc(d.detail || 'Audit failed')}</span>`; return; }
-    if (d.mode === 'api_key_privacy') {
-      out.innerHTML = `<div class="log-box" style="border-color:var(--emerald-bd);color:#a7f3d0;"><strong>Zero-Password Privacy Mode (${d.total_sent_tracked} sent tracked):</strong> ${esc(d.note)}</div>`;
-      return;
-    }
     out.innerHTML = `
       <div class="kpi-grid" style="margin-top:6px;">
         <div class="kpi"><div class="kpi-val">${d.total_sent_tracked}</div><div class="kpi-lbl">Tracked Sent</div></div>
@@ -1191,12 +1457,28 @@ async function runAudit() {
   }
 }
 
+async function downloadReport(fmt) {
+  toast(`Generating .${fmt.toUpperCase()} report...`);
+  const cand = (cvData && cvData.cv_summary && cvData.cv_summary.full_name) || cfg.sender_name || 'Candidate';
+  const r = await fetch(`/api/export/${fmt}`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({candidate_name: cand, jobs: allJobs}),
+  });
+  if (!r.ok) return toast('Export failed');
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `Job_Applications_Report.${fmt}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
 // Drag visual highlight
 const dz = document.getElementById('dz');
 ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
 ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, () => dz.classList.remove('drag')));
 
-(async () => { await refreshState(); await loadModels(false); })();
+(async () => { refreshState(); await loadModels(false); })();
 </script>
 </body>
 </html>

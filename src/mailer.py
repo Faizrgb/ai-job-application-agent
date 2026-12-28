@@ -26,27 +26,60 @@ def build_email_message(
     recipient_email: str,
     subject: str,
     body: str,
-    cv_path: Path,
+    cv_path: Path | None = None,
+    cv_bytes: bytes | None = None,
+    cv_filename: str = "CV.pdf",
 ) -> EmailMessage:
     """Build a plain-text EmailMessage with the unaltered CV PDF attached as raw bytes."""
-    if not cv_path.exists():
-        raise FileNotFoundError(f"CV attachment missing: {cv_path}")
-
     msg = EmailMessage()
     msg["From"] = f"{sender_name} <{sender_email}>" if sender_name else sender_email
     msg["To"] = recipient_email
     msg["Subject"] = subject
     msg.set_content(body, subtype="plain", charset="utf-8")
 
-    # Attach exact unaltered bytes of the candidate's CV PDF
-    pdf_bytes = cv_path.read_bytes()
-    msg.add_attachment(
-        pdf_bytes,
-        maintype="application",
-        subtype="pdf",
-        filename=cv_path.name,
-    )
+    # Attach exact unaltered bytes of the candidate's CV PDF (in-memory or from disk)
+    raw_pdf: bytes | None = None
+    attach_name = cv_filename
+    if cv_bytes is not None:
+        raw_pdf = cv_bytes
+    elif cv_path is not None:
+        if not cv_path.exists():
+            raise FileNotFoundError(f"CV attachment missing: {cv_path}")
+        raw_pdf = cv_path.read_bytes()
+        attach_name = cv_path.name
+
+    if raw_pdf:
+        msg.add_attachment(
+            raw_pdf,
+            maintype="application",
+            subtype="pdf",
+            filename=attach_name,
+        )
     return msg
+
+
+def transmit_gmail_smtp(
+    *,
+    gmail_address: str,
+    gmail_app_password: str,
+    msg: EmailMessage,
+    timeout: int = 20,
+) -> None:
+    """Transmit one EmailMessage synchronously via Gmail SMTP_SSL (465) with automatic 587 STARTTLS fallback."""
+    context = ssl.create_default_context()
+    addr = gmail_address.strip()
+    pwd = gmail_app_password.replace(" ", "").strip()
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=timeout, context=context) as server:
+            server.login(addr, pwd)
+            server.send_message(msg)
+    except OSError:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=timeout) as server:
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+            server.login(addr, pwd)
+            server.send_message(msg)
 
 
 class SafeGmailMailer:
@@ -66,10 +99,12 @@ class SafeGmailMailer:
         reraise=True,
     )
     def _smtp_transmit(self, msg: EmailMessage) -> None:
-        context = ssl.create_default_context()
-        with smtplib.SMTP_SSL(self.SMTP_HOST, self.SMTP_PORT, timeout=30, context=context) as server:
-            server.login(self.settings.gmail_address, self.settings.gmail_app_password)
-            server.send_message(msg)
+        transmit_gmail_smtp(
+            gmail_address=self.settings.gmail_address,
+            gmail_app_password=self.settings.gmail_app_password,
+            msg=msg,
+            timeout=25,
+        )
 
     def send_approved_drafts(self, *, live: bool = False, limit: int | None = None) -> dict[str, int]:
         """

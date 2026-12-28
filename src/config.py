@@ -84,9 +84,12 @@ class Settings:
     sources: dict[str, Any] = field(default_factory=dict)
 
     def ensure_dirs(self) -> None:
-        """Create required runtime directories if they do not exist."""
+        """Create required runtime directories safely (read-only filesystem safe on Vercel)."""
         for directory in (self.data_dir, self.drafts_dir, self.exports_dir, self.logs_dir):
-            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                directory.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
 
     @property
     def has_gemini_key(self) -> bool:

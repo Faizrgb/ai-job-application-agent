@@ -47,6 +47,14 @@ class AgentChatEngine:
 
     # --- Tool implementations bound to this user's isolated session ---
 
+    def _get_cv_profile(self):
+        hydrated = getattr(self, "_hydrated_cv_profile", None)
+        if hydrated is not None:
+            return hydrated
+        if self.settings.cv_path.exists():
+            return parse_cv(self.settings.cv_path, self.settings.cv_cache_path)
+        return None
+
     def _tool_get_tracker_summary(self) -> dict[str, Any]:
         """Return counts of tracked jobs by status and track, plus CV and daily send quota status."""
         rows = self.store.list_opportunities()
@@ -55,6 +63,7 @@ class AgentChatEngine:
         for r in rows:
             by_status[r.status] = by_status.get(r.status, 0) + 1
             by_track[r.track] = by_track.get(r.track, 0) + 1
+        cv_prof = self._get_cv_profile()
         return {
             "total_tracked": len(rows),
             "by_status": by_status,
@@ -62,8 +71,9 @@ class AgentChatEngine:
             "sent_today": self.store.count_sent_today(),
             "daily_send_limit": self.settings.daily_send_limit,
             "dry_run_mode": self.settings.dry_run,
-            "cv_uploaded": self.settings.cv_path.exists(),
-            "cv_filename": self.settings.cv_path.name if self.settings.cv_path.exists() else None,
+            "cv_uploaded": cv_prof is not None,
+            "candidate_name": cv_prof.full_name if cv_prof else None,
+            "candidate_skills": (cv_prof.skills[:10] if cv_prof else []),
         }
 
     def _tool_list_jobs(self, status_filter: str = "all", limit: int = 20) -> list[dict[str, Any]]:
@@ -199,9 +209,9 @@ class AgentChatEngine:
 
     def _tool_draft_emails_for_ids(self, job_ids: list[int]) -> dict[str, Any]:
         """Generate CV-grounded personalized email drafts for the given job IDs (does NOT send yet)."""
-        if not self.settings.cv_path.exists():
+        cv_profile = self._get_cv_profile()
+        if cv_profile is None:
             return {"error": "Please upload your CV PDF in the Setup tab first before drafting emails."}
-        cv_profile = parse_cv(self.settings.cv_path, self.settings.cv_cache_path)
         drafter = OutreachDrafter(self.settings, cv_profile)
 
         drafted = []
@@ -303,6 +313,16 @@ class AgentChatEngine:
             if m not in fallback_chain:
                 fallback_chain.append(m)
 
+        cv_prof = self._get_cv_profile()
+        sys_prompt = SYSTEM_INSTRUCTION
+        if cv_prof and cv_prof.full_name:
+            sys_prompt += (
+                f"\nCANDIDATE CV CONTEXT:\n"
+                f"- Name: {cv_prof.full_name}\n"
+                f"- Education: {' | '.join(cv_prof.education[:2])}\n"
+                f"- Skills: {', '.join(cv_prof.skills[:15])}\n"
+            )
+
         last_err: Exception | None = None
         for model_name in fallback_chain:
             try:
@@ -310,7 +330,7 @@ class AgentChatEngine:
                     model=model_name,
                     contents=contents,
                     config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_INSTRUCTION,
+                        system_instruction=sys_prompt,
                         tools=tools,
                         temperature=0.3,
                     ),

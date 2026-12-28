@@ -43,17 +43,31 @@ def audit_gmail_inbox(
     *,
     gmail_address: str,
     gmail_app_password: str,
-    store: ApplicationStore,
+    store: ApplicationStore | None = None,
+    sent_emails: list[dict[str, str]] | None = None,
     days_back: int = 14,
 ) -> dict[str, Any]:
-    """Scan Gmail All Mail / Spam / Trash in strictly READ-ONLY mode for bounces and replies."""
+    """Scan Gmail All Mail / Spam / Trash in strictly READ-ONLY mode for bounces and replies (fast partial-fetch)."""
     if not gmail_address or not gmail_app_password:
         raise ValueError("Gmail address and Gmail App Password are required to run Gmail audit.")
 
-    sent_records = store.list_opportunities(statuses=["sent"])
-    sent_by_email = {
-        r.contact_email.strip().lower(): r for r in sent_records if r.contact_email
-    }
+    sent_by_email: dict[str, dict[str, Any]] = {}
+    if store is not None:
+        for r in store.list_opportunities(statuses=["sent"]):
+            if r.contact_email:
+                sent_by_email[r.contact_email.strip().lower()] = {
+                    "id": r.id,
+                    "organization": r.organization,
+                }
+    if sent_emails:
+        for item in sent_emails:
+            em = str(item.get("email", "")).strip().lower()
+            if em:
+                sent_by_email[em] = {
+                    "id": item.get("id"),
+                    "organization": item.get("organization") or em,
+                }
+
     sent_domains = {
         em.split("@")[-1] for em in sent_by_email if "@" in em and not em.endswith("gmail.com")
     }
@@ -62,7 +76,7 @@ def audit_gmail_inbox(
     bounces: dict[str, dict[str, Any]] = {}
     replies: list[dict[str, Any]] = []
 
-    imap = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=20)
+    imap = imaplib.IMAP4_SSL("imap.gmail.com", 993, timeout=18)
     try:
         imap.login(gmail_address.strip(), gmail_app_password.replace(" ", "").strip())
         for folder in ('"[Gmail]/All Mail"', '"[Gmail]/Spam"', '"[Gmail]/Trash"'):
@@ -73,12 +87,35 @@ def audit_gmail_inbox(
             st_srch, data = imap.search(None, criteria)
             if st_srch != "OK" or not data or not data[0]:
                 continue
-            mids = data[0].split()[-80:]  # cap per folder for speed
-            for mid in mids:
-                st_f, mdata = imap.fetch(mid, "(RFC822)")
-                if st_f != "OK" or not mdata or not mdata[0]:
+            mids = data[0].split()[-40:]  # fast recent cap
+            if not mids:
+                continue
+            # Batch fetch headers + first 2048 bytes of body in ONE round-trip (5-8x faster than per-message RFC822!)
+            id_set = b",".join(mids)
+            st_f, mdata = imap.fetch(id_set, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0.2048>)")
+            if st_f != "OK" or not mdata:
+                continue
+
+            # Group pairs returned by IMAP batch fetch
+            cur_hdr = b""
+            cur_txt = b""
+            entries: list[tuple[bytes, bytes]] = []
+            for item in mdata:
+                if not isinstance(item, tuple) or len(item) < 2:
                     continue
-                msg = email.message_from_bytes(mdata[0][1])
+                meta = item[0].upper() if isinstance(item[0], bytes) else b""
+                payload = item[1] if isinstance(item[1], bytes) else b""
+                if b"HEADER.FIELDS" in meta:
+                    if cur_hdr or cur_txt:
+                        entries.append((cur_hdr, cur_txt))
+                    cur_hdr, cur_txt = payload, b""
+                elif b"TEXT" in meta:
+                    cur_txt = payload
+            if cur_hdr or cur_txt:
+                entries.append((cur_hdr, cur_txt))
+
+            for raw_hdr, raw_txt in entries:
+                msg = email.message_from_bytes(raw_hdr)
                 frm = _decode_hdr(msg.get("From", ""))
                 subj = _decode_hdr(msg.get("Subject", ""))
                 dt = _decode_hdr(msg.get("Date", ""))
@@ -86,7 +123,7 @@ def audit_gmail_inbox(
                 if gmail_address.strip().lower() in low_f:
                     continue
 
-                body = _extract_plain(msg)
+                body = raw_txt.decode("utf-8", errors="replace")
                 is_bounce = any(
                     k in low_f for k in ("mailer-daemon", "postmaster", "mail delivery")
                 ) or any(
@@ -111,8 +148,8 @@ def audit_gmail_inbox(
                     for em in hits or [f"unmatched:{subj[:40]}"]:
                         rec = sent_by_email.get(em)
                         bounces[em] = {
-                            "id": rec.id if rec else None,
-                            "organization": rec.organization if rec else "Unknown",
+                            "id": rec["id"] if rec else None,
+                            "organization": rec["organization"] if rec else "Unknown",
                             "email": em,
                             "date": dt,
                             "reason": reason,

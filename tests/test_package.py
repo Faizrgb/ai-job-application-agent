@@ -135,95 +135,121 @@ def test_dry_run_lock_and_unaltered_attachment_and_exports(tmp_path: Path) -> No
     assert export_pdf(rows, tmp_path / "out.pdf", "Aarav Sharma").stat().st_size > 1000
 
 
-def test_web_app_endpoints_and_session_isolation(tmp_path: Path) -> None:
-    client = TestClient(app)
+def test_web_app_endpoints_and_stateless_vercel_flow(tmp_path: Path) -> None:
+    import api.index as vercel_entry
 
-    # Zero-session /health probe & security headers
+    client = TestClient(vercel_entry.app)
+
+    # /health probe & security headers
     r_health = client.get("/health")
     assert r_health.status_code == 200
     assert r_health.json()["status"] == "ok"
     assert r_health.headers.get("x-content-type-options") == "nosniff"
     assert r_health.headers.get("x-frame-options") == "DENY"
 
+    # Pages
     r_home = client.get("/")
-    assert r_home.status_code == 200
-    assert "OutreachOS" in r_home.text
-
-    r_state = client.get("/api/state")
-    assert r_state.status_code == 200
-    assert r_state.headers.get("cache-control") == "no-store"
-    data = r_state.json()
-    assert data["dry_run"] is True
-    assert data["has_gemini_key"] is False
+    assert r_home.status_code == 200 and "OutreachOS" in r_home.text
+    r_guide = client.get("/guide")
+    assert r_guide.status_code == 200 and "aistudio.google.com" in r_guide.text and "apppasswords" in r_guide.text
+    assert client.get("/privacy").status_code == 200
 
     # Reject fake non-PDF file masquerading as .pdf
-    r_bad_pdf = client.post("/api/upload-cv", files={"file": ("fake.pdf", b"NOT_A_PDF", "application/pdf")})
+    r_bad_pdf = client.post("/api/parse-cv", files={"file": ("fake.pdf", b"NOT_A_PDF", "application/pdf")})
     assert r_bad_pdf.status_code == 400
 
-    # Upload valid synthetic CV
+    # Upload valid synthetic CV -> returns cv_summary, cv_profile, unaltered base64 bytes
     cv_path = _make_sample_cv(tmp_path / "Aarav_CV.pdf")
     with cv_path.open("rb") as f:
-        r_up = client.post("/api/upload-cv", files={"file": ("Aarav_CV.pdf", f, "application/pdf")})
+        r_up = client.post("/api/parse-cv", files={"file": ("Aarav_CV.pdf", f, "application/pdf")})
     assert r_up.status_code == 200
-    assert "Aarav Sharma" in r_up.json()["cv_summary"]["full_name"]
+    up_json = r_up.json()
+    assert "Aarav Sharma" in up_json["cv_summary"]["full_name"]
+    cv_profile = up_json["cv_profile"]
+    cv_b64 = up_json["cv_b64"]
+
+    # Curated Gemini model dropdown endpoint (GET & POST)
+    r_models = client.post("/api/models", json={"gemini_api_key": "", "selected": "gemini-3.5-flash-lite"})
+    assert r_models.status_code == 200
+    assert "gemini-3.5-flash-lite" in [m["id"] for m in r_models.json()["models"]]
+
+    # Live MX check endpoint (mocked)
+    with patch("web_app.resolve_mx", return_value=["mx.example.com"]):
+        r_mx = client.post("/api/verify-mx", json={"email": "hr@testbio.example"})
+        assert r_mx.status_code == 200 and r_mx.json()["mx_host"] == "mx.example.com"
+
+    # Stateless /api/draft-one (custom Job Title/Topic grounded in CV)
+    r_draft = client.post(
+        "/api/draft-one",
+        json={
+            "cv_profile": cv_profile,
+            "organization": "Apex Genomics Labs",
+            "role": "Clinical Genomics Analyst",
+            "contact_email": "tester@example.com",
+            "subject_prefix": "[Test 1/5] ",
+        },
+    )
+    assert r_draft.status_code == 200
+    draft_json = r_draft.json()
+    assert "[Test 1/5]" in draft_json["subject"]
+    assert "Clinical Genomics Analyst" in draft_json["subject"]
+    assert "Aarav Sharma" in draft_json["body"]
+
+    # Stateless /api/send-one — Dry-Run never calls SMTP
+    with patch("web_app.transmit_gmail_smtp") as mock_smtp:
+        r_dry = client.post(
+            "/api/send-one",
+            json={
+                "recipient_email": "tester@example.com",
+                "subject": draft_json["subject"],
+                "body": draft_json["body"],
+                "cv_b64": cv_b64,
+                "cv_filename": "Aarav_CV.pdf",
+                "dry_run": True,
+            },
+        )
+        assert r_dry.status_code == 200 and r_dry.json()["dry_run"] is True
+        mock_smtp.assert_not_called()
+
+    # Stateless /api/send-one — Live sends exact unaltered CV PDF bytes via Gmail SMTP (465->587)
+    with patch("web_app.transmit_gmail_smtp") as mock_smtp:
+        r_live = client.post(
+            "/api/send-one",
+            json={
+                "gmail_address": "u@gmail.com",
+                "gmail_app_password": "abcd efgh ijkl mnop",
+                "sender_name": "Aarav Sharma",
+                "recipient_email": "tester@example.com",
+                "subject": draft_json["subject"],
+                "body": draft_json["body"],
+                "cv_b64": cv_b64,
+                "cv_filename": "Aarav_CV.pdf",
+                "dry_run": False,
+            },
+        )
+        assert r_live.status_code == 200 and r_live.json()["cv_attached"] is True
+        assert mock_smtp.call_count == 1
+        sent_msg = mock_smtp.call_args.kwargs["msg"]
+        atts = list(sent_msg.iter_attachments())
+        assert len(atts) == 1 and atts[0].get_payload(decode=True) == cv_path.read_bytes()
 
     # Zero-key chat fallback works cleanly
     r_chat = client.post("/api/chat", data={"message": "summary"})
     assert r_chat.status_code == 200
     assert "Zero-API-Key Mode" in r_chat.json()["reply"]
 
-    # Dedicated /guide & /privacy pages
-    r_guide = client.get("/guide")
-    assert r_guide.status_code == 200
-    assert "aistudio.google.com" in r_guide.text and "apppasswords" in r_guide.text
-    assert client.get("/privacy").status_code == 200
-
-    # Curated Gemini model dropdown endpoint (live AI Studio fetch stays active!)
-    r_models = client.get("/api/models")
-    assert r_models.status_code == 200
-    model_ids = [m["id"] for m in r_models.json()["models"]]
-    assert "gemini-3.5-flash-lite" in model_ids
-
-    # Daily send cap allows up to 40 (clamps >40 safely to 40) + Sample test email with Job Title/Topic & CV PDF
-    r_cap = client.post("/api/setup", json={"daily_send_limit": 40, "gmail_address": "u@gmail.com", "gmail_app_password": "abcd efgh ijkl mnop"})
-    assert r_cap.status_code == 200
-    assert r_cap.json()["daily_send_limit"] == 40
-    assert client.post("/api/setup", json={"daily_send_limit": 99}).json()["daily_send_limit"] == 40
-
-    with patch("web_app._send_batch_over_single_smtp", return_value=3) as mock_batch:
-        r_test = client.post(
-            "/api/test-send",
-            json={"test_email": "tester@example.com", "topic": "Clinical Genomics Analyst", "count": 3},
-        )
-        assert r_test.status_code == 200
-        res_json = r_test.json()
-        assert res_json["sent"] == 3
-        assert res_json["topic"] == "Clinical Genomics Analyst"
-        assert res_json["cv_attached"] is True
-        assert "Clinical Genomics Analyst" in res_json["details"][0]["subject"]
-        assert "Aarav Sharma" in res_json["details"][0]["body"]
-        assert mock_batch.call_count == 1
-
-    # Add job (mocked MX) -> Draft -> Dry-Run send -> Export PDF/DOCX/XLSX -> Delete unsent job
-    with patch("web_app.resolve_mx", return_value=["mx.example.com"]):
-        r_add = client.post("/api/jobs/add", json={"organization": "TestBio", "role": "Analyst", "contact_email": "hr@testbio.example"})
-        assert r_add.status_code == 200
-        jid = r_add.json()["id"]
-
-    r_draft = client.post("/api/jobs/draft", json={"ids": [jid]})
-    assert r_draft.status_code == 200
-    assert r_draft.json()["drafted"] == 1
-
-    r_send = client.post("/api/jobs/send", json={"ids": [jid]})
-    assert r_send.status_code == 200
-    assert r_send.json()["summary"]["dry_run_simulated"] == 1
-
+    # Stateless exports (PDF, DOCX, XLSX)
+    sample_jobs = [
+        {
+            "id": 1,
+            "status": "drafted",
+            "organization": "TestBio",
+            "role": "Analyst",
+            "email": "hr@testbio.example",
+            "location": "Delhi NCR",
+            "salary": "Rs. 45,000/mo",
+        }
+    ]
     for fmt in ("pdf", "docx", "xlsx"):
-        r_exp = client.get(f"/api/export/{fmt}")
+        r_exp = client.post(f"/api/export/{fmt}", json={"candidate_name": "Aarav Sharma", "jobs": sample_jobs})
         assert r_exp.status_code == 200 and len(r_exp.content) > 500
-
-    r_del = client.delete(f"/api/jobs/{jid}")
-    assert r_del.status_code == 200
-
-    # Clean up test session
-    assert client.post("/api/reset-session").status_code == 200
