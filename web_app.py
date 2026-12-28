@@ -179,6 +179,9 @@ class DraftOnePayload(BaseModel):
     requirements: str = ""
     track: str = "private_job"
     subject_prefix: str = ""
+    is_followup: bool = False
+    followup_number: int = 1
+    previous_subject: str = ""
 
 
 class SendOnePayload(BaseModel):
@@ -372,7 +375,14 @@ def draft_one_endpoint(payload: DraftOnePayload) -> dict[str, Any]:
         key_requirements=payload.requirements.strip(),
         source_url="https://outreachos.local/draft",
     )
-    draft, _ = drafter.draft_email(opp, pace_seconds=0.0, save_file=False)
+    if payload.is_followup:
+        draft = drafter.draft_followup(
+            opp,
+            followup_number=max(1, int(payload.followup_number or 1)),
+            previous_subject=payload.previous_subject,
+        )
+    else:
+        draft, _ = drafter.draft_email(opp, pace_seconds=0.0, save_file=False)
     subj = f"{payload.subject_prefix}{draft.subject}" if payload.subject_prefix else draft.subject
     return {"ok": True, "subject": subj, "body": draft.body}
 
@@ -434,6 +444,7 @@ async def chat_endpoint(
     cv_profile_json: str = Form(default="{}"),
     jobs_json: str = Form(default="[]"),
     history_json: str = Form(default="[]"),
+    voice_mode: str = Form(default="false"),
     screenshot: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
     ws = TMP_ROOT / f"chat_{uuid.uuid4().hex}"
@@ -504,7 +515,8 @@ async def chat_endpoint(
         # Ensure chat_engine reads hydrated CV profile cleanly even when raw PDF isn't on disk
         if cv_dict and cv_dict.get("full_name"):
             engine._hydrated_cv_profile = _profile_from_dict(cv_dict)
-        reply = engine.chat(message, history[-16:], image_bytes=img_bytes, image_mime=img_mime)
+        is_voice = voice_mode.strip().lower() in ("1", "true", "yes")
+        reply = engine.chat(message, history[-16:], image_bytes=img_bytes, image_mime=img_mime, voice_mode=is_voice)
 
         # Collect any brand-new verified opportunities added by Copilot tools
         added_jobs: list[dict[str, Any]] = []

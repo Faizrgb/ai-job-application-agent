@@ -195,6 +195,23 @@ def test_web_app_endpoints_and_stateless_vercel_flow(tmp_path: Path) -> None:
     assert "Clinical Genomics Analyst" in draft_json["subject"]
     assert "Aarav Sharma" in draft_json["body"]
 
+    # Follow-up drafting for already-sent applications
+    r_fu = client.post(
+        "/api/draft-one",
+        json={
+            "cv_profile": cv_profile,
+            "organization": "Apex Genomics Labs",
+            "role": "Clinical Genomics Analyst",
+            "contact_email": "tester@example.com",
+            "is_followup": True,
+            "followup_number": 1,
+            "previous_subject": "Application for Clinical Genomics Analyst - Aarav Sharma",
+        },
+    )
+    assert r_fu.status_code == 200
+    assert r_fu.json()["subject"].lower().startswith("follow-up:")
+    assert "follow up" in r_fu.json()["body"].lower()
+
     # Stateless /api/send-one — Dry-Run never calls SMTP
     with patch("web_app.transmit_gmail_smtp") as mock_smtp:
         r_dry = client.post(

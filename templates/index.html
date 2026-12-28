@@ -754,16 +754,28 @@
 
       <div class="toolbar">
         <input type="search" id="jobSearch" placeholder="Search company, role, city, or email..." oninput="renderJobs()" />
-        <select id="jobFilter" style="width:auto;min-width:135px;" onchange="renderJobs()">
+        <select id="jobFilter" style="width:auto;min-width:135px;" onchange="setJobsView(false); renderJobs()">
           <option value="all">All Statuses</option>
           <option value="shortlisted">Shortlisted</option>
           <option value="drafted">Drafted</option>
           <option value="sent">Sent</option>
         </select>
-        <button class="btn" onclick="selectAllUnsent()">Select All</button>
+        <button class="btn" id="btnSelectAll" onclick="selectAllVisible()">Select All</button>
         <button class="btn" onclick="clearSelection()">Clear</button>
-        <button class="btn" onclick="draftSelected()">Draft Ticked</button>
-        <button class="btn btn-emerald" onclick="sendSelected()">Send Ticked</button>
+        <button class="btn" id="btnDraftTicked" onclick="draftSelected()">Draft / Follow-Up</button>
+        <button class="btn btn-emerald" id="btnSendTicked" onclick="sendSelected()">Send Ticked</button>
+        <button class="btn btn-danger" id="btnDeleteTicked" onclick="deleteSelected()">Delete Ticked</button>
+        <button class="btn" id="btnRecycleBin" onclick="toggleRecycleBin()">Recycle Bin (<span id="binCount">0</span>)</button>
+      </div>
+      <div class="card" id="binBanner" style="display:none;border-color:var(--rose-bd);padding:12px 16px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="font-size:13px;color:#fda4af;"><strong>Recycle Bin:</strong> Items here are soft-deleted. Restore them anytime or delete permanently.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" onclick="setJobsView(false)">&larr; Back to Jobs</button>
+            <button class="btn btn-emerald" onclick="restoreAllBin()">Restore All</button>
+            <button class="btn btn-danger" onclick="emptyRecycleBin()">Empty Bin Forever</button>
+          </div>
+        </div>
       </div>
 
       <div class="card" id="sendProgressBox" style="display:none;border-color:var(--emerald-bd);">
@@ -883,6 +895,7 @@
 const CFG_KEY = 'os_cfg_v3';
 const CV_KEY = 'os_cv_v3';
 const JOBS_KEY = 'os_jobs_v3';
+const TRASH_KEY = 'os_trash_v3';
 const SENT_DAY_KEY = 'os_sent_day_v3';
 
 let cfg = loadSessionJson(CFG_KEY, {
@@ -896,6 +909,8 @@ let cfg = loadSessionJson(CFG_KEY, {
 });
 let cvData = loadLocalJson(CV_KEY, null);
 let allJobs = loadLocalJson(JOBS_KEY, []);
+let trashedJobs = loadLocalJson(TRASH_KEY, []);
+let showingBin = false;
 let chatHistory = [];
 const selectedIds = new Set();
 let testCountVal = 5;
@@ -917,8 +932,8 @@ function incSentToday() {
   saveLocalJson(SENT_DAY_KEY, {date: todayKey(), count: n});
   return n;
 }
-function nextJobId() { return allJobs.reduce((m, j) => Math.max(m, Number(j.id) || 0), 0) + 1; }
-function persistJobs() { saveLocalJson(JOBS_KEY, allJobs); }
+function nextJobId() { return [...allJobs, ...trashedJobs].reduce((m, j) => Math.max(m, Number(j.id) || 0), 0) + 1; }
+function persistJobs() { saveLocalJson(JOBS_KEY, allJobs); saveLocalJson(TRASH_KEY, trashedJobs); }
 
 function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1141,6 +1156,7 @@ function resetSession() {
   sessionStorage.removeItem(CFG_KEY);
   localStorage.removeItem(CV_KEY);
   localStorage.removeItem(JOBS_KEY);
+  localStorage.removeItem(TRASH_KEY);
   localStorage.removeItem(SENT_DAY_KEY);
   location.reload();
 }
@@ -1184,7 +1200,8 @@ function appendBubble(role, html) {
   return div;
 }
 
-async function sendChat() {
+async function sendChat(isVoiceMode = false) {
+  if (vtActive) stopVoiceTyping();
   const inp = document.getElementById('chatMsg');
   const shot = document.getElementById('shotFile').files[0];
   const pdfFile = document.getElementById('chatCvFile').files[0];
@@ -1241,6 +1258,7 @@ async function sendChat() {
   fd.append('cv_profile_json', JSON.stringify(cvData ? cvData.cv_profile : {}));
   fd.append('jobs_json', JSON.stringify(allJobs));
   fd.append('history_json', JSON.stringify(chatHistory.slice(-12)));
+  fd.append('voice_mode', String(Boolean(isVoiceMode)));
   if (shot) fd.append('screenshot', shot);
 
   const r = await fetch('/api/chat', {method: 'POST', body: fd});
@@ -1274,62 +1292,109 @@ async function sendChat() {
   return replyTxt;
 }
 
-// ---------------- FEATURE A: VOICE TYPING (FILLS CHAT TEXT BOX) ----------------
+// ---------------- FEATURE A: CONTINUOUS VOICE TYPING (ONLY STOPS WHEN USER STOPS IT) ----------------
 const SpeechRecClass = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 let vtRec = null;
 let vtActive = false;
+let vtBaseText = '';
+let vtFinalAccum = '';
+
+function stopVoiceTyping() {
+  vtActive = false;
+  if (vtRec) {
+    try { vtRec.onend = null; vtRec.stop(); } catch {}
+    vtRec = null;
+  }
+  const btn = document.getElementById('btnVoiceType');
+  if (btn) btn.classList.remove('recording');
+}
+
+function startVtSession() {
+  if (!vtActive || !SpeechRecClass) return;
+  const inp = document.getElementById('chatMsg');
+  const rec = new SpeechRecClass();
+  vtRec = rec;
+  rec.lang = 'en-IN';
+  rec.interimResults = true;
+  rec.continuous = true;
+
+  let sessionFinal = '';
+  rec.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const tr = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) sessionFinal += tr + ' ';
+      else interim += tr;
+    }
+    const combined = [vtBaseText, vtFinalAccum, sessionFinal, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    inp.value = combined;
+  };
+  rec.onerror = (ev) => {
+    if (!vtActive) return;
+    if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+      stopVoiceTyping();
+      toast('Allow microphone permission in Chrome to use voice typing.');
+    }
+    // Ignore transient no-speech / network pauses — onend will seamlessly restart while vtActive is true!
+  };
+  rec.onend = () => {
+    if (sessionFinal.trim()) {
+      vtFinalAccum = [vtFinalAccum, sessionFinal.trim()].filter(Boolean).join(' ');
+    }
+    if (vtActive) {
+      // Keep listening continuously until the user explicitly clicks the Mic button to stop!
+      setTimeout(() => { if (vtActive) startVtSession(); }, 120);
+    } else {
+      const btn = document.getElementById('btnVoiceType');
+      if (btn) btn.classList.remove('recording');
+    }
+  };
+  try { rec.start(); } catch { setTimeout(() => { if (vtActive) startVtSession(); }, 250); }
+}
 
 function toggleVoiceTyping() {
   if (!SpeechRecClass) {
     return toast('Voice typing requires Chrome, Edge, or Samsung Internet.');
   }
-  if (vtActive && vtRec) {
-    vtActive = false;
-    try { vtRec.stop(); } catch {}
-    document.getElementById('btnVoiceType').classList.remove('recording');
+  if (vtActive) {
+    stopVoiceTyping();
+    toast('Voice typing stopped');
+    document.getElementById('chatMsg').focus();
     return;
   }
   if (vfActive) closeVoiceMode();
 
   const inp = document.getElementById('chatMsg');
-  const baseVal = inp.value.trim();
-  vtRec = new SpeechRecClass();
-  vtRec.lang = 'en-IN';
-  vtRec.interimResults = true;
-  vtRec.continuous = false;
+  vtBaseText = inp.value.trim();
+  vtFinalAccum = '';
   vtActive = true;
   document.getElementById('btnVoiceType').classList.add('recording');
-  toast('Listening... speak to fill the text box');
-
-  vtRec.onresult = (ev) => {
-    let spoken = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      spoken += ev.results[i][0].transcript;
-    }
-    inp.value = (baseVal ? baseVal + ' ' : '') + spoken.trim();
-  };
-  vtRec.onerror = (ev) => {
-    vtActive = false;
-    document.getElementById('btnVoiceType').classList.remove('recording');
-    if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
-      toast('Mic error: ' + ev.error + ' (allow microphone permission in Chrome)');
-    }
-  };
-  vtRec.onend = () => {
-    vtActive = false;
-    document.getElementById('btnVoiceType').classList.remove('recording');
-    inp.focus();
-  };
-  try { vtRec.start(); } catch { vtActive = false; document.getElementById('btnVoiceType').classList.remove('recording'); }
+  toast('Voice typing ON — keeps listening until you click the mic again');
+  startVtSession();
 }
 
-// ---------------- FEATURE B: FULL HANDS-FREE VOICE MODE (CHATGPT VOICE STYLE) ----------------
+// ---------------- FEATURE B: HANDS-FREE VOICE MODE (INSTANT BARGE-IN + NATURAL BACKCHANNELS) ----------------
 let vfActive = false;
 let vfPaused = false;
+let vfState = 'idle'; // 'listening' | 'thinking' | 'speaking' | 'paused'
 let vfRec = null;
 let vfSpeakGen = 0;
+let vfMicStream = null;
+let vfAudioCtx = null;
+let vfAnalyser = null;
+let vfBargeTimer = null;
+
+const BACKCHANNELS = [
+  'Mm-hmm, got it.',
+  'Hmm, let me check that.',
+  'Mm-hmm, looking into it.',
+  'Got it, one second.',
+  'Hmm, sure, checking now.',
+];
+let bcIdx = 0;
 
 function setVoiceUi(state, statusTxt, transcriptTxt) {
+  vfState = state;
   const orb = document.getElementById('voiceOrb');
   orb.className = 'voice-orb ' + state;
   document.getElementById('voiceStateLbl').textContent = statusTxt;
@@ -1340,8 +1405,8 @@ function setVoiceUi(state, statusTxt, transcriptTxt) {
 
 function cleanTextForSpeech(md) {
   return String(md || '')
-    .replace(/```[\s\S]*?```/g, ' Details are shown on screen. ')
-    .replace(/https?:\/\/\S+/g, ' link shown on screen ')
+    .replace(/```[\s\S]*?```/g, ' Details are saved in your workspace. ')
+    .replace(/https?:\/\/\S+/g, ' link added on screen ')
     .replace(/[*_`#>-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1353,6 +1418,74 @@ function pickNaturalVoice() {
   return preferred || voices.find(v => v.lang && v.lang.startsWith('en')) || null;
 }
 
+// Hardware Echo-Cancelled (AEC) Barge-In Monitor: interrupts AI mid-sentence the instant YOU start talking!
+async function initBargeInMonitor() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  try {
+    vfMicStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    vfAudioCtx = new AudioCtx();
+    const src = vfAudioCtx.createMediaStreamSource(vfMicStream);
+    vfAnalyser = vfAudioCtx.createAnalyser();
+    vfAnalyser.fftSize = 512;
+    src.connect(vfAnalyser);
+
+    const buf = new Float32Array(vfAnalyser.fftSize);
+    let hotFrames = 0;
+    let speakStartedAt = 0;
+    clearInterval(vfBargeTimer);
+    vfBargeTimer = setInterval(() => {
+      if (!vfActive || vfPaused || vfState !== 'speaking' || !vfAnalyser) {
+        hotFrames = 0;
+        speakStartedAt = 0;
+        return;
+      }
+      if (!speakStartedAt) speakStartedAt = Date.now();
+      // Give 450ms grace after TTS starts so initial speaker burst doesn't self-trigger
+      if (Date.now() - speakStartedAt < 450) return;
+
+      vfAnalyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      if (rms > 0.06) {
+        hotFrames++;
+        if (hotFrames >= 3) { // ~180ms of sustained human speech -> INSTANT BARGE-IN!
+          hotFrames = 0;
+          interruptAndListen();
+        }
+      } else {
+        hotFrames = Math.max(0, hotFrames - 1);
+      }
+    }, 60);
+  } catch {
+    // Graceful fallback: orb tap & button still interrupt instantly even if WebAudio mic stream unavailable
+  }
+}
+
+function stopBargeInMonitor() {
+  clearInterval(vfBargeTimer);
+  vfBargeTimer = null;
+  if (vfMicStream) { vfMicStream.getTracks().forEach(t => t.stop()); vfMicStream = null; }
+  if (vfAudioCtx) { try { vfAudioCtx.close(); } catch {} vfAudioCtx = null; }
+  vfAnalyser = null;
+}
+
+function speakQuickAck() {
+  if (!window.speechSynthesis || !vfActive) return;
+  window.speechSynthesis.cancel();
+  const phrase = BACKCHANNELS[bcIdx++ % BACKCHANNELS.length];
+  const u = new SpeechSynthesisUtterance(phrase);
+  const voice = pickNaturalVoice();
+  if (voice) u.voice = voice;
+  u.lang = voice ? voice.lang : 'en-US';
+  u.rate = 1.08;
+  u.pitch = 1.02;
+  window.speechSynthesis.speak(u);
+}
+
 function speakTextChunked(rawText, onDone) {
   if (!window.speechSynthesis) { onDone(); return; }
   window.speechSynthesis.cancel();
@@ -1360,12 +1493,12 @@ function speakTextChunked(rawText, onDone) {
   const clean = cleanTextForSpeech(rawText);
   if (!clean) { onDone(); return; }
 
-  // Split into natural sentence chunks so Chrome TTS never cuts off long answers
+  // Short ~110-char natural clauses so interruption is instant and Chrome TTS never stalls
   const rawParts = clean.match(/[^.!?]+[.!?]*/g) || [clean];
   const chunks = [];
   let buf = '';
   for (const p of rawParts) {
-    if ((buf + ' ' + p).length > 180 && buf) {
+    if ((buf + ' ' + p).length > 115 && buf) {
       chunks.push(buf.trim());
       buf = p;
     } else {
@@ -1377,12 +1510,12 @@ function speakTextChunked(rawText, onDone) {
   const voice = pickNaturalVoice();
   let idx = 0;
   function speakNext() {
-    if (!vfActive || gen !== vfSpeakGen) return;
+    if (!vfActive || vfPaused || gen !== vfSpeakGen) return;
     if (idx >= chunks.length) { onDone(); return; }
     const u = new SpeechSynthesisUtterance(chunks[idx++]);
     if (voice) u.voice = voice;
     u.lang = voice ? voice.lang : 'en-US';
-    u.rate = 1.03;
+    u.rate = 1.04;
     u.onend = () => speakNext();
     u.onerror = () => speakNext();
     window.speechSynthesis.speak(u);
@@ -1392,7 +1525,7 @@ function speakTextChunked(rawText, onDone) {
 
 function startHandsFreeListen() {
   if (!vfActive || vfPaused || !SpeechRecClass) return;
-  if (vfRec) { try { vfRec.abort(); } catch {} vfRec = null; }
+  if (vfRec) { try { vfRec.onend = null; vfRec.abort(); } catch {} vfRec = null; }
   setVoiceUi('listening', 'Listening... speak naturally');
 
   const rec = new SpeechRecClass();
@@ -1418,7 +1551,7 @@ function startHandsFreeListen() {
   rec.onerror = (ev) => {
     if (!vfActive || vfPaused) return;
     if (ev.error === 'no-speech') {
-      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 350);
+      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 250);
     } else if (ev.error !== 'aborted') {
       setVoiceUi('paused', 'Microphone Error', `Error: ${ev.error}. Tap the orb to retry or allow microphone access.`);
     }
@@ -1428,20 +1561,22 @@ function startHandsFreeListen() {
     if (!vfActive || vfPaused) return;
     const spoken = finalHeard.trim();
     if (!gotResult || !spoken) {
-      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 350);
+      setTimeout(() => { if (vfActive && !vfPaused) startHandsFreeListen(); }, 250);
       return;
     }
 
-    // Send spoken message straight into our Copilot (connected to CV + Web Search + Jobs Tab!)
-    setVoiceUi('thinking', 'Thinking & searching...', `You: "${spoken}"`);
+    // Immediate warm human backchannel ("Mm-hmm, got it...") so user feels heard right away!
+    setVoiceUi('thinking', 'Mm-hmm, checking that...', `You: "${spoken}"`);
+    speakQuickAck();
+
     document.getElementById('chatMsg').value = spoken;
     try {
-      const reply = await sendChat();
-      if (!vfActive) return;
-      setVoiceUi('speaking', 'Speaking... (tap orb to interrupt)', reply || 'Done.');
+      const reply = await sendChat(true); // voice_mode=true -> concise 2-4 sentence spoken reply!
+      if (!vfActive || vfPaused) return;
+      setVoiceUi('speaking', 'Speaking... (just talk or tap orb to interrupt)', reply || 'Done.');
       speakTextChunked(reply || 'Done.', () => {
         if (vfActive && !vfPaused) {
-          setTimeout(() => startHandsFreeListen(), 300);
+          setTimeout(() => startHandsFreeListen(), 220);
         }
       });
     } catch (e) {
@@ -1453,18 +1588,18 @@ function startHandsFreeListen() {
   try { rec.start(); } catch {}
 }
 
-function openVoiceMode() {
+async function openVoiceMode() {
   if (!SpeechRecClass || !window.speechSynthesis) {
     return toast('Hands-Free Voice Mode requires Chrome, Edge, or Samsung Internet.');
   }
-  if (vtActive && vtRec) { try { vtRec.stop(); } catch {} vtActive = false; }
+  if (vtActive) stopVoiceTyping();
   vfActive = true;
   vfPaused = false;
   document.getElementById('btnVoicePause').textContent = 'Pause Mic';
   document.getElementById('voiceOverlay').classList.add('open');
-  // Warm up browser voices list
   window.speechSynthesis.getVoices();
-  setVoiceUi('listening', 'Listening...', 'Speak naturally — e.g. "Find bioinformatics internships in Delhi NCR matching my CV"');
+  setVoiceUi('listening', 'Listening...', 'Speak naturally — you can interrupt me anytime just by talking!');
+  await initBargeInMonitor();
   startHandsFreeListen();
 }
 
@@ -1484,7 +1619,7 @@ function toggleVoicePause() {
   if (vfPaused) {
     vfSpeakGen++;
     if (window.speechSynthesis) window.speechSynthesis.cancel();
-    if (vfRec) { try { vfRec.abort(); } catch {} }
+    if (vfRec) { try { vfRec.onend = null; vfRec.abort(); } catch {} }
     setVoiceUi('paused', 'Paused — tap Resume Mic or orb to speak');
   } else {
     startHandsFreeListen();
@@ -1496,8 +1631,23 @@ function closeVoiceMode() {
   vfPaused = false;
   vfSpeakGen++;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
-  if (vfRec) { try { vfRec.abort(); } catch {} vfRec = null; }
+  if (vfRec) { try { vfRec.onend = null; vfRec.abort(); } catch {} vfRec = null; }
+  stopBargeInMonitor();
   document.getElementById('voiceOverlay').classList.remove('open');
+}
+
+function setJobsView(binMode) {
+  showingBin = Boolean(binMode);
+  selectedIds.clear();
+  document.getElementById('binBanner').style.display = showingBin ? 'block' : 'none';
+  document.getElementById('btnDraftTicked').style.display = showingBin ? 'none' : 'inline-flex';
+  document.getElementById('btnSendTicked').style.display = showingBin ? 'none' : 'inline-flex';
+  document.getElementById('btnDeleteTicked').textContent = showingBin ? 'Delete Forever' : 'Delete Ticked';
+  renderJobs();
+}
+
+function toggleRecycleBin() {
+  setJobsView(!showingBin);
 }
 
 function loadJobs() {
@@ -1505,45 +1655,66 @@ function loadJobs() {
   document.getElementById('kReady').textContent = allJobs.filter(x => x.status === 'shortlisted').length;
   document.getElementById('kDrafted').textContent = allJobs.filter(x => x.status === 'drafted').length;
   document.getElementById('kSent').textContent = allJobs.filter(x => x.status === 'sent').length;
+  const bc = document.getElementById('binCount');
+  if (bc) bc.textContent = trashedJobs.length;
   renderJobs();
 }
 
-function renderJobs() {
+function getVisibleJobs() {
   const q = document.getElementById('jobSearch').value.trim().toLowerCase();
   const flt = document.getElementById('jobFilter').value;
-  const list = allJobs.filter(j => {
-    if (flt !== 'all' && j.status !== flt) return false;
+  const src = showingBin ? trashedJobs : allJobs;
+  return src.filter(j => {
+    if (!showingBin && flt !== 'all' && j.status !== flt) return false;
     if (q && !(j.organization + ' ' + j.role + ' ' + j.location + ' ' + j.email).toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+function renderJobs() {
+  const list = getVisibleJobs();
   const el = document.getElementById('jobsList');
   if (!list.length) {
-    el.innerHTML = '<div class="card" style="text-align:center;color:var(--text-sec);padding:34px;">No opportunities match. Click <strong>+ Add Opportunity</strong> above or use <strong>AI Copilot</strong> to search or upload a LinkedIn screenshot.</div>';
+    el.innerHTML = showingBin
+      ? '<div class="card" style="text-align:center;color:var(--text-sec);padding:34px;">Recycle Bin is empty. Deleted applications appear here first before permanent removal.</div>'
+      : '<div class="card" style="text-align:center;color:var(--text-sec);padding:34px;">No opportunities match. Click <strong>+ Add Opportunity</strong> above or use <strong>AI Copilot</strong> to search or upload a CV PDF / LinkedIn screenshot.</div>';
     return;
   }
   el.innerHTML = list.map(j => {
     const isSent = j.status === 'sent';
     const isSel = selectedIds.has(j.id);
     const pillCls = isSent ? 'ok' : (j.status === 'drafted' ? 'violet' : 'warn');
+    const fuCnt = Number(j.followup_count || 0);
+    const hasFuDraft = Boolean(j.followup_body);
     return `
       <div class="job-item ${isSent ? 'sent' : ''} ${isSel ? 'selected' : ''}" id="ji-${j.id}">
         <div class="job-top">
-          ${isSent ? '<span class="pill ok" style="padding:2px 7px;">Sent</span>' : `<input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleJob(${j.id}, this.checked)" />`}
+          <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleJob(${j.id}, this.checked)" />
           <div style="flex:1;min-width:0;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
               <div>
                 <div class="job-org">#${j.id} &middot; ${esc(j.organization)}</div>
                 <div class="job-role">${esc(j.role)}</div>
               </div>
-              ${isSent ? '' : `<button type="button" class="eye-btn" style="position:static;color:var(--text-dim);" title="Remove job" onclick="deleteJob(${j.id})">&times;</button>`}
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${showingBin ? `
+                  <button type="button" class="btn" style="padding:4px 10px;font-size:11.5px;" onclick="restoreJob(${j.id})">Restore</button>
+                  <button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:11.5px;" onclick="permanentDeleteJob(${j.id})">Delete Forever</button>
+                ` : `
+                  ${isSent ? `<button type="button" class="btn" style="padding:4px 10px;font-size:11.5px;border-color:var(--violet-bd);color:#ddd6fe;" onclick="draftSingleFollowup(${j.id})">${hasFuDraft ? 'Refresh Follow-Up' : 'Draft Follow-Up'}</button>` : ''}
+                  <button type="button" class="eye-btn" style="position:static;color:var(--text-dim);font-size:17px;" title="Move to Recycle Bin" onclick="deleteJob(${j.id})">&times;</button>
+                `}
+              </div>
             </div>
             <div class="job-meta">
-              <span class="pill ${pillCls}">${esc(j.status.toUpperCase())}</span>
+              <span class="pill ${pillCls}">${esc(j.status.toUpperCase())}${fuCnt > 0 ? ` &middot; ${fuCnt} FOLLOW-UP${fuCnt > 1 ? 'S' : ''}` : ''}</span>
+              ${hasFuDraft && !showingBin ? '<span class="pill violet">FOLLOW-UP READY</span>' : ''}
               <span class="pill">${esc(j.location || 'India')}</span>
               <span class="pill">${esc(j.salary || 'Undisclosed')}</span>
               <span class="mono-pill">${esc(j.email)}</span>
             </div>
-            ${j.body ? `<details class="draft-acc"><summary>Preview Drafted Email (${esc(j.subject)})</summary><div class="draft-body">${esc(j.body)}</div></details>` : ''}
+            ${j.followup_body ? `<details class="draft-acc" open style="border-color:var(--violet-bd);"><summary style="color:#c4b5fd;">Preview Follow-Up Draft (${esc(j.followup_subject || '')})</summary><div class="draft-body">${esc(j.followup_body)}</div></details>` : ''}
+            ${j.body ? `<details class="draft-acc"><summary>Preview ${isSent ? 'Original Sent' : 'Drafted'} Email (${esc(j.subject)})</summary><div class="draft-body">${esc(j.body)}</div></details>` : ''}
           </div>
         </div>
       </div>
@@ -1557,10 +1728,11 @@ function toggleJob(id, checked) {
   if (el) el.classList.toggle('selected', checked);
 }
 
-function selectAllUnsent() {
-  allJobs.filter(j => j.status !== 'sent').forEach(j => selectedIds.add(j.id));
+function selectAllVisible() {
+  const vis = getVisibleJobs();
+  vis.forEach(j => selectedIds.add(j.id));
   renderJobs();
-  toast(`Selected ${selectedIds.size} unsent job(s)`);
+  toast(`Selected ${selectedIds.size} item(s)`);
 }
 
 function clearSelection() {
@@ -1569,11 +1741,79 @@ function clearSelection() {
 }
 
 function deleteJob(id) {
-  if (!confirm(`Remove job #${id} from your shortlist?`)) return;
+  const job = allJobs.find(j => j.id === id);
+  if (!job) return;
   allJobs = allJobs.filter(j => j.id !== id);
+  trashedJobs.unshift({...job, deleted_at: new Date().toISOString()});
   selectedIds.delete(id);
   persistJobs();
-  toast(`Removed #${id}`);
+  toast(`Moved #${id} to Recycle Bin`);
+  loadJobs(); refreshState();
+}
+
+function deleteSelected() {
+  const ids = Array.from(selectedIds);
+  if (!ids.length) return toast('Tick at least one item first.');
+  if (showingBin) {
+    if (!confirm(`Permanently delete ${ids.length} ticked item(s) from Recycle Bin? This cannot be undone.`)) return;
+    const idSet = new Set(ids);
+    trashedJobs = trashedJobs.filter(j => !idSet.has(j.id));
+    selectedIds.clear();
+    persistJobs();
+    toast(`Permanently deleted ${ids.length} item(s)`);
+  } else {
+    if (!confirm(`Move ${ids.length} ticked item(s) to Recycle Bin?`)) return;
+    const idSet = new Set(ids);
+    const moving = allJobs.filter(j => idSet.has(j.id)).map(j => ({...j, deleted_at: new Date().toISOString()}));
+    allJobs = allJobs.filter(j => !idSet.has(j.id));
+    trashedJobs = [...moving, ...trashedJobs];
+    selectedIds.clear();
+    persistJobs();
+    toast(`Moved ${moving.length} item(s) to Recycle Bin`);
+  }
+  loadJobs(); refreshState();
+}
+
+function restoreJob(id) {
+  const job = trashedJobs.find(j => j.id === id);
+  if (!job) return;
+  trashedJobs = trashedJobs.filter(j => j.id !== id);
+  const {deleted_at, ...clean} = job;
+  allJobs.unshift(clean);
+  selectedIds.delete(id);
+  persistJobs();
+  toast(`Restored #${id} to Jobs`);
+  loadJobs(); refreshState();
+}
+
+function restoreAllBin() {
+  if (!trashedJobs.length) return toast('Recycle Bin is already empty.');
+  const restored = trashedJobs.map(({deleted_at, ...clean}) => clean);
+  allJobs = [...restored, ...allJobs];
+  trashedJobs = [];
+  selectedIds.clear();
+  persistJobs();
+  toast(`Restored ${restored.length} item(s)`);
+  setJobsView(false);
+  loadJobs(); refreshState();
+}
+
+function permanentDeleteJob(id) {
+  if (!confirm(`Permanently delete #${id}? This cannot be undone.`)) return;
+  trashedJobs = trashedJobs.filter(j => j.id !== id);
+  selectedIds.delete(id);
+  persistJobs();
+  toast(`Permanently deleted #${id}`);
+  loadJobs(); refreshState();
+}
+
+function emptyRecycleBin() {
+  if (!trashedJobs.length) return toast('Recycle Bin is already empty.');
+  if (!confirm(`Permanently delete all ${trashedJobs.length} item(s) in Recycle Bin? This cannot be undone.`)) return;
+  trashedJobs = [];
+  selectedIds.clear();
+  persistJobs();
+  toast('Recycle Bin emptied permanently');
   loadJobs(); refreshState();
 }
 
@@ -1590,8 +1830,9 @@ async function addManualJob() {
   const d = await r.json();
   if (!r.ok) return toast(d.detail || 'MX check failed');
 
-  if (allJobs.some(j => (j.email || '').toLowerCase() === d.email.toLowerCase())) {
-    return toast(`Duplicate blocked: ${d.email} is already in your tracker.`);
+  const existing = allJobs.find(j => (j.email || '').toLowerCase() === d.email.toLowerCase());
+  if (existing && !confirm(`${d.email} is already in your tracker (#${existing.id} · ${existing.organization}). Add as a separate entry anyway? (Tip: You can also send a Follow-Up directly on #${existing.id}.)`)) {
+    return;
   }
 
   const newJob = {
@@ -1611,6 +1852,9 @@ async function addManualJob() {
     subject: '',
     body: '',
     sent_at: '',
+    followup_count: 0,
+    followup_subject: '',
+    followup_body: '',
   };
   allJobs.unshift(newJob);
   persistJobs();
@@ -1622,7 +1866,8 @@ async function addManualJob() {
 let sendAbortCtrl = null;
 let lastBatchMeta = {dryRun: true, total: 0, processed: 0, sent: 0};
 
-async function draftJobFast(job, signal) {
+async function draftJobFast(job, signal, forceFollowup = false) {
+  const isFu = Boolean(forceFollowup || job.status === 'sent');
   const r = await fetch('/api/draft-one', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, signal,
     body: JSON.stringify({
@@ -1633,17 +1878,41 @@ async function draftJobFast(job, signal) {
       contact_email: job.email, contact_name: job.contact_name || '',
       location: job.location || 'India', salary: job.salary || 'Not disclosed',
       requirements: job.requirements || '', track: job.track || 'private_job',
+      is_followup: isFu,
+      followup_number: Number(job.followup_count || 0) + 1,
+      previous_subject: job.subject || '',
     }),
   });
   const d = await r.json();
   if (r.ok) {
-    job.subject = d.subject;
-    job.body = d.body;
-    job.status = 'drafted';
-    job.approval_status = 'YES';
+    if (isFu) {
+      job.followup_subject = d.subject;
+      job.followup_body = d.body;
+    } else {
+      job.subject = d.subject;
+      job.body = d.body;
+      job.status = 'drafted';
+      job.approval_status = 'YES';
+    }
     return true;
   }
   return false;
+}
+
+async function draftSingleFollowup(id) {
+  const job = allJobs.find(x => x.id === id);
+  if (!job) return;
+  if (!cvData || !cvData.cv_profile) return toast('Upload your CV PDF in Step 1 first.');
+  toast(`Drafting polite follow-up for ${job.organization}...`);
+  const ok = await draftJobFast(job, undefined, true);
+  if (ok) {
+    selectedIds.add(job.id);
+    persistJobs();
+    loadJobs();
+    toast(`Follow-up drafted & ticked for #${job.id} — click Send Ticked to send!`);
+  } else {
+    toast('Failed to draft follow-up.');
+  }
 }
 
 function abortableSleep(ms, signal) {
@@ -1659,8 +1928,8 @@ async function draftSelected() {
   const ids = Array.from(selectedIds);
   if (!ids.length) return toast('Tick at least one job first.');
   if (!cvData || !cvData.cv_profile) return toast('Upload your CV PDF in Step 1 first.');
-  const targets = ids.map(id => allJobs.find(x => x.id === id)).filter(j => j && j.status !== 'sent');
-  toast(`Drafting ${targets.length} tailored email(s) in parallel...`);
+  const targets = ids.map(id => allJobs.find(x => x.id === id)).filter(Boolean);
+  toast(`Drafting ${targets.length} email(s) / follow-up(s) in parallel...`);
 
   let drafted = 0;
   for (let i = 0; i < targets.length; i += 4) {
@@ -1702,15 +1971,21 @@ async function sendSelected() {
   if (!cfg.dry_run && (!cfg.gmail_address || !cfg.gmail_app_password)) {
     return toast('Enter your Gmail Address + 16-char App Password in Setup before live sending.');
   }
-  if (!confirm(`Process ${ids.length} ticked email(s)? (Mode: ${cfg.dry_run ? 'DRY-RUN SIMULATION' : 'LIVE GMAIL SEND'})`)) return;
+
+  const workJobsAll = ids.map(id => allJobs.find(x => x.id === id)).filter(Boolean);
+  if (!workJobsAll.length) return toast('No valid jobs ticked.');
+  const fuCount = workJobsAll.filter(j => j.status === 'sent').length;
+  const freshCount = workJobsAll.length - fuCount;
+  const label = fuCount && freshCount
+    ? `${freshCount} new application(s) + ${fuCount} follow-up(s)`
+    : (fuCount ? `${fuCount} follow-up email(s)` : `${freshCount} application email(s)`);
+  if (!confirm(`Process ${label}? (Mode: ${cfg.dry_run ? 'DRY-RUN SIMULATION' : 'LIVE GMAIL SEND'})`)) return;
 
   const cap = cfg.daily_send_limit || 20;
-  const remaining = cfg.dry_run ? ids.length : Math.max(0, cap - getSentToday());
+  const remaining = cfg.dry_run ? workJobsAll.length : Math.max(0, cap - getSentToday());
   if (!cfg.dry_run && remaining <= 0) return toast(`Daily cap reached (${getSentToday()}/${cap}).`);
 
-  const workJobs = ids.slice(0, remaining).map(id => allJobs.find(x => x.id === id)).filter(j => j && j.status !== 'sent');
-  if (!workJobs.length) return toast('No unsent jobs ticked.');
-
+  const workJobs = workJobsAll.slice(0, remaining);
   selectedIds.clear();
   isSendingBatch = true;
   stopSendRequested = false;
@@ -1719,31 +1994,37 @@ async function sendSelected() {
 
   let processed = 0, sent = 0, simulated = 0, failed = 0;
   try {
-    // Phase 1: Parallel pre-draft all undrafted jobs (up to 4 at once — 4x faster, instantly abortable!)
-    const undrafted = workJobs.filter(j => !j.body);
-    if (undrafted.length) {
-      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workJobs.length, processed: 0, sent: 0, note: `Pre-drafting ${undrafted.length} email(s) in parallel...`});
-      for (let i = 0; i < undrafted.length; i += 4) {
+    // Phase 1: Parallel pre-draft any missing initial or follow-up drafts (4x faster, instantly abortable!)
+    const needDraft = workJobs.filter(j => (j.status === 'sent' ? !j.followup_body : !j.body));
+    if (needDraft.length) {
+      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workJobs.length, processed: 0, sent: 0, note: `Pre-drafting ${needDraft.length} email(s) / follow-up(s) in parallel...`});
+      for (let i = 0; i < needDraft.length; i += 4) {
         if (stopSendRequested || sig.aborted) break;
-        await Promise.all(undrafted.slice(i, i + 4).map(j => draftJobFast(j, sig)));
+        await Promise.all(needDraft.slice(i, i + 4).map(j => draftJobFast(j, sig)));
         persistJobs();
         loadJobs();
       }
     }
 
-    // Phase 2: Fast sequential send with 0ms AbortController stop & smart 8-16s human delay
+    // Phase 2: Fast sequential send with 0ms AbortController stop & smart 8-16s safe delay
     for (let idx = 0; idx < workJobs.length; idx++) {
       if (stopSendRequested || sig.aborted) break;
       const job = workJobs[idx];
-      if (!job || job.status === 'sent' || !job.body) { processed++; continue; }
+      const isFu = job.status === 'sent';
+      const subj = isFu ? job.followup_subject : job.subject;
+      const body = isFu ? job.followup_body : job.body;
+      if (!body) { processed++; continue; }
 
-      updateSendBanner({running: true, dryRun: cfg.dry_run, total: workJobs.length, processed, sent, note: `${cfg.dry_run ? '[Dry-Run] Simulating' : 'Sending'} ${idx + 1}/${workJobs.length}: ${job.organization} (${job.email})...`});
+      updateSendBanner({
+        running: true, dryRun: cfg.dry_run, total: workJobs.length, processed, sent,
+        note: `${cfg.dry_run ? '[Dry-Run] Simulating' : (isFu ? 'Sending Follow-Up' : 'Sending')} ${idx + 1}/${workJobs.length}: ${job.organization} (${job.email})...`,
+      });
       const rS = await fetch('/api/send-one', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, signal: sig,
         body: JSON.stringify({
           gmail_address: cfg.gmail_address || '', gmail_app_password: cfg.gmail_app_password || '',
           sender_name: cfg.sender_name || cvData.cv_summary.full_name || 'Candidate',
-          recipient_email: job.email, subject: job.subject, body: job.body,
+          recipient_email: job.email, subject: subj, body: body,
           cv_b64: cvData.cv_b64, cv_filename: cvData.filename || 'CV.pdf',
           dry_run: Boolean(cfg.dry_run),
         }),
@@ -1752,7 +2033,15 @@ async function sendSelected() {
       if (rS.ok) {
         if (cfg.dry_run) { simulated++; }
         else {
-          job.status = 'sent'; job.sent_at = new Date().toISOString();
+          if (isFu) {
+            job.followup_count = Number(job.followup_count || 0) + 1;
+            job.last_followup_at = new Date().toISOString();
+            job.followup_subject = '';
+            job.followup_body = '';
+          } else {
+            job.status = 'sent';
+            job.sent_at = new Date().toISOString();
+          }
           sent++; incSentToday(); persistJobs();
         }
       } else {
@@ -1762,7 +2051,6 @@ async function sendSelected() {
       processed++;
       loadJobs(); refreshState();
 
-      // Fast human-paced safe delay (8-16s), instantly cancellable in 0ms via AbortController
       if (!cfg.dry_run && idx < workJobs.length - 1 && !stopSendRequested) {
         const delay = Math.floor(8 + Math.random() * 8);
         for (let rem = delay; rem > 0; rem--) {

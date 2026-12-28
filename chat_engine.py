@@ -274,6 +274,7 @@ class AgentChatEngine:
         history: list[dict[str, str]],
         image_bytes: bytes | None = None,
         image_mime: str = "image/jpeg",
+        voice_mode: bool = False,
     ) -> str:
         """Process a user message (+ optional uploaded job screenshot) using the user's own Gemini API key."""
         if not self.settings.has_gemini_key:
@@ -328,6 +329,13 @@ class AgentChatEngine:
                 f"- Education: {' | '.join((cv_prof.education or [])[:2])}\n"
                 f"- Skills: {', '.join((cv_prof.skills or [])[:18])}\n"
                 f"- Projects / Research: {exp_preview or 'See skills & degree'}\n"
+            )
+
+        if voice_mode:
+            sys_prompt += (
+                "\nHANDS-FREE VOICE MODE ACTIVE:\n"
+                "- Reply in warm, natural spoken English — strictly 2 to 4 short sentences max so the user isn't talked over.\n"
+                "- Do NOT read out raw URLs, markdown stars, or long lists; summarize key openings conversationally and mention that full details were added to the Jobs tab.\n"
             )
 
         last_err: Exception | None = None

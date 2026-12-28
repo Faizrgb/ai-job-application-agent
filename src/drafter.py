@@ -209,6 +209,69 @@ STRICT RULES (MUST FOLLOW ALL):
         body = f"{greeting}\n\n{p1}\n\n{p2}\n\nBest regards,\n{candidate_name}"
         return DraftedEmail(subject=subject, body=body)
 
+    def _build_followup_prompt(self, opp: OpportunityRecord, followup_number: int = 1, previous_subject: str = "") -> str:
+        candidate_name = self.cv_profile.full_name or "Candidate"
+        primary_edu = (
+            self.cv_profile.education[0]
+            if self.cv_profile.education
+            else "their highest degree listed in the CV"
+        )
+        return f"""Write a very short, polite, professional follow-up email (#{followup_number}) to check in on a previous application.
+
+CANDIDATE:
+- Name: {candidate_name}
+- Education: {primary_edu}
+
+OPPORTUNITY:
+- Organization: {opp.organization}
+- Role: {opp.role_or_research_area}
+- Contact Name: {opp.contact_name or 'Hiring Team'}
+- Previous Subject: {previous_subject or f'Application for {opp.role_or_research_area}'}
+
+STRICT RULES:
+1. Keep it super concise (45 to 70 words max, excluding sign-off).
+2. Politely reference the earlier application, reaffirm genuine interest in the {opp.role_or_research_area} role at {opp.organization}, and mention that the CV is re-attached for convenience.
+3. Sound warm, respectful, and never pushy. No phone/email/links in body or signature. No bracketed placeholders.
+4. Subject should start with "Follow-up: ".
+5. End with ONLY:
+   Best regards,
+   {candidate_name}
+"""
+
+    def draft_followup(
+        self,
+        opp: OpportunityRecord,
+        *,
+        followup_number: int = 1,
+        previous_subject: str = "",
+    ) -> DraftedEmail:
+        """Draft a short, polite follow-up email for an already-sent application."""
+        candidate_name = self.cv_profile.full_name or "Candidate"
+        if self._genai_client is not None:
+            try:
+                draft = self._call_gemini_draft(
+                    self._build_followup_prompt(opp, followup_number=followup_number, previous_subject=previous_subject)
+                )
+                return DraftedEmail(
+                    subject=draft.subject.strip(),
+                    body=format_email_body(draft.body, self.cv_profile),
+                )
+            except Exception as exc:
+                logger.warning("Gemini follow-up draft failed (%s); using clean fallback", exc)
+
+        base_subj = (previous_subject or f"Application for {opp.role_or_research_area} - {candidate_name}").strip()
+        subj = base_subj if base_subj.lower().startswith("follow-up:") else f"Follow-up: {base_subj}"
+        greeting = f"Dear {opp.contact_name}," if opp.contact_name else "Dear Hiring Team,"
+        body = (
+            f"{greeting}\n\n"
+            f"I hope you are doing well. I am writing to gently follow up on my earlier application for the "
+            f"{opp.role_or_research_area} position at {opp.organization}.\n\n"
+            f"I remain very interested in contributing to your team and have re-attached my CV for your convenience. "
+            f"I would be glad to share any additional details or connect at your earliest convenience.\n\n"
+            f"Best regards,\n{candidate_name}"
+        )
+        return DraftedEmail(subject=subj, body=body)
+
     def draft_email(self, opp: OpportunityRecord, *, pace_seconds: float = 0.0, save_file: bool = True) -> tuple[DraftedEmail, Path]:
         """Generate a tailored email for an approved opportunity and save a human-readable preview file."""
         if self._genai_client is not None:
