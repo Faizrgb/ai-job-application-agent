@@ -1,11 +1,11 @@
-# OutreachOS — AI Job, Internship & Research Application Agent
+# Job Seeker (OutreachOS) — AI Job, Internship & Research Agent
 
 <p align="center">
   <a href="https://jobseekerrr.vercel.app" target="_blank">
-    <img src="https://img.shields.io/badge/LAUNCH%20LIVE%20APP-Open%20OutreachOS%20on%20Vercel-10b981?style=for-the-badge&logo=vercel&logoColor=white" alt="Launch Live App" height="40" />
+    <img src="https://img.shields.io/badge/LAUNCH%20LIVE%20APP-Open%20Job%20Seeker%20on%20Vercel-10b981?style=for-the-badge&logo=vercel&logoColor=white" alt="Launch Live App" height="40" />
   </a>
   &nbsp;
-  <a href="https://vercel.com/new/clone?repository-url=https://github.com/Faizrgb/ai-job-application-agent" target="_blank">
+  <a href="https://vercel.com/new/clone?repository-url=https://github.com/Faizrgb/job-seeker" target="_blank">
     <img src="https://vercel.com/button" alt="Deploy Your Own on Vercel" height="40" />
   </a>
 </p>
@@ -32,12 +32,12 @@ A **$0-cost, stateless, bring-your-own-key** AI career outreach agent built by [
 ## Quick Start
 
 ### 1. Deploy Free on Vercel (30 Seconds, No Card)
-Click **Deploy with Vercel** above (or import `Faizrgb/ai-job-application-agent` at [vercel.com/new](https://vercel.com/new)) → keep defaults → **Deploy**.
+Click **Deploy with Vercel** above (or import `Faizrgb/job-seeker` at [vercel.com/new](https://vercel.com/new)) → keep defaults → **Deploy**.
 
 ### 2. Run Locally (Windows / macOS / Linux / Termux)
 ```bash
-git clone https://github.com/Faizrgb/ai-job-application-agent.git
-cd ai-job-application-agent
+git clone https://github.com/Faizrgb/job-seeker.git
+cd job-seeker
 pip install -r requirements.txt
 
 # Windows PowerShell
