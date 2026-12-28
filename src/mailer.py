@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import email.policy
 import random
+import re
 import smtplib
 import ssl
 import time
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
 from pathlib import Path
 
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -17,6 +20,15 @@ from src.models import OpportunityRecord
 from src.storage import ApplicationStore
 
 logger = get_logger("mailer")
+
+
+def _clean_display_name(raw_name: str) -> str:
+    """Keep From display name strictly RFC-5322 safe (no newlines, weird symbols, or runaway header text)."""
+    cleaned = re.sub(r"[\r\n<>\"\\;:,]+", " ", (raw_name or "").strip())
+    cleaned = " ".join(cleaned.split())
+    if len(cleaned) > 48:
+        cleaned = " ".join(cleaned.split()[:4])[:48].strip()
+    return cleaned
 
 
 def build_email_message(
@@ -30,11 +42,19 @@ def build_email_message(
     cv_bytes: bytes | None = None,
     cv_filename: str = "CV.pdf",
 ) -> EmailMessage:
-    """Build a plain-text EmailMessage with the unaltered CV PDF attached as raw bytes."""
-    msg = EmailMessage()
-    msg["From"] = f"{sender_name} <{sender_email}>" if sender_name else sender_email
-    msg["To"] = recipient_email
-    msg["Subject"] = subject
+    """Build an RFC-5322 / DKIM-compliant EmailMessage with unaltered CV PDF attached as raw bytes."""
+    clean_sender = sender_email.strip()
+    clean_recipient = recipient_email.strip()
+    clean_name = _clean_display_name(sender_name)
+    sender_domain = clean_sender.split("@", 1)[1] if "@" in clean_sender else "gmail.com"
+
+    msg = EmailMessage(policy=email.policy.SMTP)
+    msg["From"] = formataddr((clean_name, clean_sender)) if clean_name else clean_sender
+    msg["To"] = clean_recipient
+    msg["Subject"] = " ".join((subject or "Job Application").splitlines()).strip()
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=sender_domain)
+    msg["Reply-To"] = clean_sender
     msg.set_content(body, subtype="plain", charset="utf-8")
 
     # Attach exact unaltered bytes of the candidate's CV PDF (in-memory or from disk)
@@ -69,17 +89,18 @@ def transmit_gmail_smtp(
     context = ssl.create_default_context()
     addr = gmail_address.strip()
     pwd = gmail_app_password.replace(" ", "").strip()
+    to_hdr = str(msg["To"] or "").strip()
     try:
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=timeout, context=context) as server:
             server.login(addr, pwd)
-            server.send_message(msg)
+            server.send_message(msg, from_addr=addr, to_addrs=[to_hdr] if to_hdr else None)
     except OSError:
         with smtplib.SMTP("smtp.gmail.com", 587, timeout=timeout) as server:
             server.ehlo()
             server.starttls(context=context)
             server.ehlo()
             server.login(addr, pwd)
-            server.send_message(msg)
+            server.send_message(msg, from_addr=addr, to_addrs=[to_hdr] if to_hdr else None)
 
 
 class SafeGmailMailer:

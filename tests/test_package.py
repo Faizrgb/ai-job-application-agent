@@ -117,6 +117,7 @@ def test_dry_run_lock_and_unaltered_attachment_and_exports(tmp_path: Path) -> No
         body=rec.email_body,
         cv_path=cv_path,
     )
+    assert msg["Date"] and msg["Message-ID"] and msg["Reply-To"] == "aarav@gmail.com"
     atts = list(msg.iter_attachments())
     assert len(atts) == 1
     assert atts[0].get_payload(decode=True) == cv_path.read_bytes()

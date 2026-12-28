@@ -80,8 +80,40 @@ def parse_cv(cv_path: Path, cache_path: Path | None = None) -> CVProfile:
     raw_text = extract_pdf_text(cv_path)
     sections = _split_sections(raw_text)
 
-    header_text = " ".join(sections.get("HEADER", []))
-    full_name = sections.get("HEADER", ["Candidate"])[0].title()
+    header_lines = sections.get("HEADER", [])
+    header_text = " ".join(header_lines)
+
+    # Smart candidate name picker: skip PDF watermarks, page banners, emails, phone numbers, and "Resume/CV" titles
+    _skip_name_words = (
+        "curriculum vitae",
+        "resume",
+        "fictional",
+        "sample cv",
+        "page ",
+        "confidential",
+        "not for real",
+        "http",
+        "linkedin",
+        "github",
+        "@",
+    )
+    full_name = "Candidate"
+    for line in header_lines[:8]:
+        low = line.lower()
+        if any(w in low for w in _skip_name_words):
+            continue
+        if re.search(r"\d", line):
+            continue
+        words = [w for w in re.split(r"[\s|•,-]+", line) if w]
+        if 2 <= len(words) <= 4 and all(re.match(r"^[A-Za-z.']+$", w) for w in words):
+            full_name = " ".join(words).title()
+            break
+    if full_name == "Candidate" and header_lines:
+        # Fallback to first clean short line
+        for line in header_lines[:4]:
+            if "@" not in line and len(line) <= 45:
+                full_name = line.title()
+                break
 
     email_match = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", header_text)
     phone_match = re.search(r"\+?\d[\d\s-]{8,15}", header_text)
