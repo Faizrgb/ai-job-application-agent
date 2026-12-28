@@ -285,7 +285,29 @@
     background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: 12px; padding: 6px 8px;
   }
   .composer:focus-within { border-color: rgba(255,255,255,0.38); }
-  .composer input[type="text"] { border: none; background: transparent; padding: 6px 4px; box-shadow: none; }
+  .composer textarea {
+    flex: 1; border: none; background: transparent; padding: 7px 4px; box-shadow: none;
+    resize: none; overflow-y: auto; min-height: 34px; max-height: 140px; line-height: 1.45;
+    font-family: var(--font); font-size: 13.5px; color: var(--text);
+  }
+  .composer-modes {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding: 0 2px;
+  }
+  .mode-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: rgba(255,255,255,0.03); color: var(--text-sec);
+    font-size: 11.5px; font-weight: 500; cursor: pointer; transition: all 0.15s ease;
+  }
+  .mode-pill:hover { border-color: var(--border-strong); color: #fff; background: rgba(255,255,255,0.06); }
+  .mode-pill svg { width: 13px; height: 13px; flex-shrink: 0; }
+  .mode-pill.on-research {
+    background: var(--emerald-bg); border-color: var(--emerald-bd); color: #6ee7b7;
+    box-shadow: 0 0 12px rgba(16,185,129,0.2);
+  }
+  .mode-pill.on-think {
+    background: var(--violet-bg); border-color: var(--violet-bd); color: #ddd6fe;
+    box-shadow: 0 0 12px rgba(139,92,246,0.25);
+  }
   .icon-btn {
     width: 34px; height: 34px; border-radius: 8px; border: 1px solid transparent;
     background: transparent; color: var(--text-sec); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; position: relative;
@@ -663,7 +685,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             Hands-Free Voice
           </button>
-          <span class="pill violet" id="chatModelBadge">gemini-3.5-flash-lite</span>
+          <span class="pill violet" id="chatModelBadge">gemini-3.5-flash</span>
         </div>
       </div>
 
@@ -704,13 +726,24 @@
               <input type="file" id="shotFile" accept="image/*" onchange="onShotPick()" />
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
             </div>
-            <input type="text" id="chatMsg" placeholder="Type, click mic to voice-type, upload CV PDF, or drop a job screenshot..." onkeydown="if(event.key==='Enter')sendChat()" />
-            <button type="button" class="icon-btn" id="btnVoiceType" onclick="toggleVoiceTyping()" title="Voice Typing (speak to fill the text box)">
+            <textarea id="chatMsg" rows="1" placeholder="Type (Shift+Enter for new line), voice-type, upload CV PDF, or drop a job screenshot..." onkeydown="onChatKeydown(event)" oninput="autoGrowChat(this)"></textarea>
+            <button type="button" class="icon-btn" id="btnVoiceType" onclick="toggleVoiceTyping()" title="Voice Typing (keeps listening until you click again)">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
             </button>
-            <button type="button" class="send-btn" onclick="sendChat()" title="Send">
+            <button type="button" class="send-btn" onclick="sendChat()" title="Send (Enter)">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
             </button>
+          </div>
+          <div class="composer-modes">
+            <button type="button" class="mode-pill" id="btnDeepResearch" onclick="toggleDeepResearch()" title="Toggle multi-angle deep job & research search (keep OFF to save tokens)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><path d="M11 8v6M8 11h6"/></svg>
+              Deep Research
+            </button>
+            <button type="button" class="mode-pill" id="btnDeepThinking" onclick="toggleDeepThinking()" title="Auto-switches to your strongest available Thinking/Pro model (keep OFF to save tokens)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.04z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.04z"/></svg>
+              Deep Thinking
+            </button>
+            <span style="margin-left:auto;font-size:11px;color:var(--text-dim);">Shift+Enter: new line &middot; OFF saves tokens</span>
           </div>
         </div>
       </div>
@@ -900,7 +933,7 @@ const SENT_DAY_KEY = 'os_sent_day_v3';
 
 let cfg = loadSessionJson(CFG_KEY, {
   gemini_api_key: '',
-  gemini_model: 'gemini-3.5-flash-lite',
+  gemini_model: 'gemini-3.5-flash',
   gmail_address: '',
   gmail_app_password: '',
   sender_name: '',
@@ -912,6 +945,9 @@ let allJobs = loadLocalJson(JOBS_KEY, []);
 let trashedJobs = loadLocalJson(TRASH_KEY, []);
 let showingBin = false;
 let chatHistory = [];
+let deepResearchOn = false;
+let deepThinkingOn = false;
+let bestThinkingModel = 'gemini-3.5-pro';
 const selectedIds = new Set();
 let testCountVal = 5;
 let stopSendRequested = false;
@@ -979,18 +1015,52 @@ function toggleAddDrawer() {
   d.style.display = d.style.display === 'none' ? 'block' : 'none';
 }
 
+function updateChatModelBadge() {
+  const badge = document.getElementById('chatModelBadge');
+  if (!cfg.gemini_api_key) { badge.textContent = 'Zero-Key Mode'; return; }
+  const active = deepThinkingOn ? bestThinkingModel : (cfg.gemini_model || 'gemini-3.5-flash');
+  badge.textContent = deepThinkingOn ? `Thinking · ${active}` : active;
+}
+
+function toggleDeepResearch() {
+  deepResearchOn = !deepResearchOn;
+  document.getElementById('btnDeepResearch').classList.toggle('on-research', deepResearchOn);
+  toast(deepResearchOn ? 'Deep Research ON — multi-angle job & research discovery active' : 'Deep Research OFF — standard fast mode (saves tokens)');
+}
+
+function toggleDeepThinking() {
+  deepThinkingOn = !deepThinkingOn;
+  document.getElementById('btnDeepThinking').classList.toggle('on-think', deepThinkingOn);
+  updateChatModelBadge();
+  toast(deepThinkingOn ? `Deep Thinking ON — auto-switched to ${bestThinkingModel}` : `Deep Thinking OFF — back to ${cfg.gemini_model || 'gemini-3.5-flash'} (saves tokens)`);
+}
+
+function autoGrowChat(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+}
+
+function onChatKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChat();
+  }
+}
+
 async function loadModels(showMsg = false) {
   const r = await fetch('/api/models', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({gemini_api_key: cfg.gemini_api_key || '', selected: cfg.gemini_model || 'gemini-3.5-flash-lite'}),
+    body: JSON.stringify({gemini_api_key: cfg.gemini_api_key || '', selected: cfg.gemini_model || 'gemini-3.5-flash'}),
   });
   const d = await r.json();
+  if (d.best_thinking_model) bestThinkingModel = d.best_thinking_model;
   const sel = document.getElementById('geminiModel');
   sel.innerHTML = d.models.map(m => `<option value="${esc(m.id)}" ${m.id === d.selected ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
   if (!Array.from(sel.options).some(o => o.value === d.selected) && sel.options.length) sel.selectedIndex = 0;
-  document.getElementById('chatModelBadge').textContent = cfg.gemini_api_key ? (sel.value || d.selected) : 'Zero-Key Mode';
-  if (showMsg) toast(d.live_fetched ? `Loaded ${d.models.length} live Gemini models from your key` : 'Showing curated Gemini models (save API key to refresh live)');
+  updateChatModelBadge();
+  if (showMsg) toast(d.live_fetched ? `Loaded ${d.models.length} live Gemini models (Best Thinking: ${bestThinkingModel})` : 'Showing curated Gemini models (save API key to refresh live)');
 }
 
 function refreshState() {
@@ -1014,7 +1084,7 @@ function refreshState() {
 
   document.getElementById('mSubStatus').textContent = cfg.dry_run ? 'Dry-Run Safety Lock ON' : 'Live Sending Enabled';
   document.getElementById('mQuotaPill').textContent = `${sentToday}/${cap}`;
-  document.getElementById('chatModelBadge').textContent = hasGem ? (cfg.gemini_model || 'gemini-3.5-flash-lite') : 'Zero-Key Mode';
+  updateChatModelBadge();
 
   document.getElementById('dryRun').checked = Boolean(cfg.dry_run);
   document.getElementById('dailyCap').value = cap;
@@ -1060,7 +1130,7 @@ async function saveSetup() {
   const rawPass = document.getElementById('gmailPass').value.replace(/\s+/g, '').trim();
   if (rawGem) cfg.gemini_api_key = rawGem;
   if (rawPass) cfg.gmail_app_password = rawPass;
-  cfg.gemini_model = document.getElementById('geminiModel').value || cfg.gemini_model || 'gemini-3.5-flash-lite';
+  cfg.gemini_model = document.getElementById('geminiModel').value || cfg.gemini_model || 'gemini-3.5-flash';
   cfg.gmail_address = document.getElementById('gmailAddr').value.trim() || cfg.gmail_address;
   cfg.sender_name = document.getElementById('senderName').value.trim() || cfg.sender_name;
   cfg.daily_send_limit = capVal;
@@ -1219,9 +1289,10 @@ async function sendChat(isVoiceMode = false) {
   if (!txt && pdfFile) {
     txt = 'I just uploaded my CV PDF. Analyze my degree, skills, and projects, then search for active job opportunities, internships, and research/project associate openings matching my profile with direct HR or professor emails, verify MX records, and add verified openings to my Jobs tab.';
   }
-  userHtml += esc(txt || 'Extract job details & verify email from this screenshot.');
+  userHtml += esc(txt || 'Extract job details & verify email from this screenshot.').replace(/\n/g, '<br/>');
   appendBubble('user', userHtml);
   inp.value = '';
+  autoGrowChat(inp);
   clearChatAttachments();
 
   const pending = appendBubble('bot', '<span style="color:var(--text-dim);">' + (pdfFile ? 'Parsing CV PDF &amp; searching matching openings...' : 'Thinking &amp; running tools...') + '</span>');
@@ -1249,7 +1320,8 @@ async function sendChat(isVoiceMode = false) {
   const fd = new FormData();
   fd.append('message', txt);
   fd.append('gemini_api_key', cfg.gemini_api_key || '');
-  fd.append('gemini_model', cfg.gemini_model || 'gemini-3.5-flash-lite');
+  const activeModel = deepThinkingOn ? bestThinkingModel : (cfg.gemini_model || 'gemini-3.5-flash');
+  fd.append('gemini_model', activeModel);
   fd.append('gmail_address', cfg.gmail_address || '');
   fd.append('gmail_app_password', cfg.gmail_app_password || '');
   fd.append('sender_name', cfg.sender_name || '');
@@ -1259,6 +1331,8 @@ async function sendChat(isVoiceMode = false) {
   fd.append('jobs_json', JSON.stringify(allJobs));
   fd.append('history_json', JSON.stringify(chatHistory.slice(-12)));
   fd.append('voice_mode', String(Boolean(isVoiceMode)));
+  fd.append('deep_research', String(Boolean(deepResearchOn)));
+  fd.append('deep_thinking', String(Boolean(deepThinkingOn)));
   if (shot) fd.append('screenshot', shot);
 
   const r = await fetch('/api/chat', {method: 'POST', body: fd});
@@ -1328,6 +1402,7 @@ function startVtSession() {
     }
     const combined = [vtBaseText, vtFinalAccum, sessionFinal, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     inp.value = combined;
+    autoGrowChat(inp);
   };
   rec.onerror = (ev) => {
     if (!vtActive) return;

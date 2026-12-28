@@ -294,6 +294,8 @@ class AgentChatEngine:
         image_bytes: bytes | None = None,
         image_mime: str = "image/jpeg",
         voice_mode: bool = False,
+        deep_research: bool = False,
+        deep_thinking: bool = False,
     ) -> str:
         """Process a user message (+ optional uploaded job screenshot) using the user's own Gemini API key."""
         if not self.settings.has_gemini_key:
@@ -332,9 +334,9 @@ class AgentChatEngine:
         user_parts.append(types.Part.from_text(text=prompt_text))
         contents.append(types.Content(role="user", parts=user_parts))
 
-        primary = self.settings.gemini_drafting_model or "gemini-3.5-flash-lite"
+        primary = self.settings.gemini_drafting_model or "gemini-3.5-flash"
         fallback_chain = []
-        for m in (primary, "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        for m in (primary, "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
             if m not in fallback_chain:
                 fallback_chain.append(m)
 
@@ -348,6 +350,19 @@ class AgentChatEngine:
                 f"- Education: {' | '.join((cv_prof.education or [])[:2])}\n"
                 f"- Skills: {', '.join((cv_prof.skills or [])[:18])}\n"
                 f"- Projects / Research: {exp_preview or 'See skills & degree'}\n"
+            )
+
+        if deep_research:
+            sys_prompt += (
+                "\nDEEP RESEARCH MODE ACTIVE:\n"
+                "- Perform thorough, multi-angle discovery: run 4 to 6 targeted `search_web_jobs` queries (max_results=10) covering private companies, career pages, internships, and academic/govt research openings matching the CV.\n"
+                "- Verify every literal email via `add_job_opportunity` (never hallucinate!) and organize findings cleanly into: (1) Verified Direct-Email Openings Added to Jobs Tab (role, city, salary/stipend if stated, email), and (2) Portal / Form-Only Links.\n"
+            )
+
+        if deep_thinking:
+            sys_prompt += (
+                "\nDEEP THINKING MODE ACTIVE:\n"
+                "- Reason carefully before answering: evaluate exact CV-to-role alignment, highlight eligibility criteria (e.g., NET/GATE exemptions, fresher suitability, pay slab), and prioritize highest-acceptance opportunities.\n"
             )
 
         if voice_mode:

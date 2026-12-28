@@ -55,12 +55,35 @@ MAX_FORM_JSON_CHARS = 1_000_000  # cap for jobs/history/cv JSON form fields on /
 SINGLE_EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}")
 
 DEFAULT_GEMINI_MODELS = [
-    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Fastest / High Free Quota — Recommended)"},
-    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Latest Balanced)"},
-    {"id": "gemini-3.5-pro", "label": "Gemini 3.5 Pro (Deep Reasoning)"},
-    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (Stable Fallback)"},
-    {"id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash-Lite (Lightweight Fallback)"},
+    {"id": "gemini-3.5-flash", "label": "Gemini 3.5 Flash (Best for Deep Research & Job Search — Default)"},
+    {"id": "gemini-3.5-pro", "label": "Gemini 3.5 Pro (Deep Thinking & Complex Reasoning)"},
+    {"id": "gemini-2.5-pro", "label": "Gemini 2.5 Pro (Deep Thinking Fallback)"},
+    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash (Balanced Fallback)"},
+    {"id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite (Ultra-Fast / Token Saver)"},
 ]
+
+THINKING_MODEL_PRIORITY = (
+    "gemini-3.5-pro",
+    "gemini-2.5-pro",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash",
+)
+
+
+def _pick_best_thinking_model(models: list[dict[str, str]]) -> str:
+    """Auto-select the strongest reasoning/thinking model present in the user's available models."""
+    ids = [m["id"] for m in models]
+    for pref in THINKING_MODEL_PRIORITY:
+        if pref in ids:
+            return pref
+    for mid in ids:
+        if "pro" in mid or "think" in mid:
+            return mid
+    return ids[0] if ids else "gemini-3.5-pro"
 
 
 @lru_cache(maxsize=8)
@@ -167,7 +190,7 @@ async def security_headers_middleware(request: Request, call_next):
 
 class ModelsPayload(BaseModel):
     gemini_api_key: str = ""
-    selected: str = "gemini-3.5-flash-lite"
+    selected: str = "gemini-3.5-flash"
 
 
 class VerifyMxPayload(BaseModel):
@@ -287,14 +310,15 @@ def _fetch_models_impl(api_key: str, selected: str) -> dict[str, Any]:
 
     return {
         "live_fetched": live_fetched,
-        "selected": selected or "gemini-3.5-flash-lite",
+        "selected": selected or "gemini-3.5-flash",
+        "best_thinking_model": _pick_best_thinking_model(models),
         "models": models,
     }
 
 
 @app.get("/api/models")
 def list_models_get() -> dict[str, Any]:
-    return _fetch_models_impl("", "gemini-3.5-flash-lite")
+    return _fetch_models_impl("", "gemini-3.5-flash")
 
 
 @app.post("/api/models")
@@ -445,7 +469,7 @@ def send_one_endpoint(payload: SendOnePayload) -> dict[str, Any]:
 async def chat_endpoint(
     message: str = Form(default=""),
     gemini_api_key: str = Form(default=""),
-    gemini_model: str = Form(default="gemini-3.5-flash-lite"),
+    gemini_model: str = Form(default="gemini-3.5-flash"),
     gmail_address: str = Form(default=""),
     gmail_app_password: str = Form(default=""),
     sender_name: str = Form(default=""),
@@ -455,6 +479,8 @@ async def chat_endpoint(
     jobs_json: str = Form(default="[]"),
     history_json: str = Form(default="[]"),
     voice_mode: str = Form(default="false"),
+    deep_research: str = Form(default="false"),
+    deep_thinking: str = Form(default="false"),
     screenshot: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
     if max(len(cv_profile_json), len(jobs_json), len(history_json)) > MAX_FORM_JSON_CHARS:
@@ -526,6 +552,8 @@ async def chat_endpoint(
         if cv_dict and cv_dict.get("full_name"):
             engine._hydrated_cv_profile = _profile_from_dict(cv_dict)
         is_voice = voice_mode.strip().lower() in ("1", "true", "yes")
+        is_deep_research = deep_research.strip().lower() in ("1", "true", "yes")
+        is_deep_thinking = deep_thinking.strip().lower() in ("1", "true", "yes")
         reply = await run_in_threadpool(
             engine.chat,
             message,
@@ -533,6 +561,8 @@ async def chat_endpoint(
             image_bytes=img_bytes,
             image_mime=img_mime,
             voice_mode=is_voice,
+            deep_research=is_deep_research,
+            deep_thinking=is_deep_thinking,
         )
 
         # Collect any brand-new verified opportunities added by Copilot tools

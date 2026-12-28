@@ -51,8 +51,8 @@ class Settings:
 
     # Gemini API
     gemini_api_key: str = ""
-    gemini_extraction_model: str = "gemini-3.5-flash-lite"
-    gemini_drafting_model: str = "gemini-3.5-flash-lite"
+    gemini_extraction_model: str = "gemini-3.5-flash"
+    gemini_drafting_model: str = "gemini-3.5-flash"
 
     # Gmail SMTP
     gmail_address: str = ""
